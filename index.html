@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="theme-color" content="#0b1510">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="빅이닝 라이프">
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%20%22%EB%B9%85%EC%9D%B4%EB%8B%9D%20%EB%9D%BC%EC%9D%B4%ED%94%84%22%2C%20%22short_name%22%3A%20%22%EB%B9%85%EC%9D%B4%EB%8B%9D%22%2C%20%22display%22%3A%20%22standalone%22%2C%20%22background_color%22%3A%20%22%230b1510%22%2C%20%22theme_color%22%3A%20%22%230b1510%22%2C%20%22start_url%22%3A%20%22.%22%2C%20%22icons%22%3A%20%5B%7B%22src%22%3A%20%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20100%20100%27%253E%253Crect%20width%3D%27100%27%20height%3D%27100%27%20rx%3D%2722%27%20fill%3D%27%25230b1510%27%2F%253E%253Ctext%20x%3D%2750%27%20y%3D%2768%27%20font-size%3D%2758%27%20text-anchor%3D%27middle%27%253E%25E2%259A%25BE%253C%2Ftext%253E%253C%2Fsvg%253E%22%2C%20%22sizes%22%3A%20%22any%22%2C%20%22type%22%3A%20%22image%2Fsvg%2Bxml%22%7D%5D%7D">
+<title>빅이닝 라이프</title>
+<script>
+/* ===================== Firebase 설정 (공용 주간 랭킹) =====================
+   Firebase 콘솔 > 프로젝트 설정 > 내 앱(웹)에 나오는 firebaseConfig 값을
+   아래 따옴표 안에 그대로 붙여넣으면 전체 주간 랭킹이 켜진다.
+   비워 두면 랭킹은 자동으로 '이 기기' 랭킹으로 동작한다.
+   (이 값은 공개되어도 되는 값이다. 보안은 Firestore 보안 규칙이 맡는다.)
+   ======================================================================== */
+window.FIREBASE_CONFIG={
+  apiKey: "AIzaSyBBkPIMZREQZsEOthhiNSWp-a8SRF880TU",
+  authDomain: "biginninglife.firebaseapp.com",
+  projectId: "biginninglife",
+  storageBucket: "biginninglife.firebasestorage.app",
+  messagingSenderId: "975532987208",
+  appId: "1:975532987208:web:b9c12541ba07cc7e1d597d"
+};
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700;900&family=Oswald:wght@500;700&display=swap" rel="stylesheet">
+<script>
+// 화면 모드: system(기기 설정 따름) / light / dark — 선택은 브라우저에 저장
+var THEME=(function(){try{var v=localStorage.getItem('mdrn_theme');return v==='light'||v==='dark'?v:'system'}catch(e){return 'system'}})();
+var THEME_MQ=window.matchMedia?window.matchMedia('(prefers-color-scheme: light)'):null;
+function applyTheme(){var t=THEME==='system'?(THEME_MQ&&THEME_MQ.matches?'light':'dark'):THEME;document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content',t==='light'?'#f2f5ef':'#0b1510')}
+function setTheme(v){THEME=v;try{localStorage.setItem('mdrn_theme',v)}catch(e){}applyTheme()}
+if(THEME_MQ){if(THEME_MQ.addEventListener)THEME_MQ.addEventListener('change',function(){if(THEME==='system')applyTheme()});else if(THEME_MQ.addListener)THEME_MQ.addListener(function(){if(THEME==='system')applyTheme()})}
+applyTheme();
+</script>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config={theme:{extend:{colors:{board:'rgb(var(--c-board) / <alpha-value>)',panel:'rgb(var(--c-panel) / <alpha-value>)',line:'rgb(var(--c-line) / <alpha-value>)',chalk:'rgb(var(--c-chalk) / <alpha-value>)',mute:'rgb(var(--c-mute) / <alpha-value>)',stitch:'#e5483f',gold:'rgb(var(--c-gold) / <alpha-value>)'},fontFamily:{head:['"Black Han Sans"','"Noto Sans KR"','sans-serif'],num:['Oswald','"Noto Sans KR"','sans-serif'],body:['"Noto Sans KR"','system-ui','sans-serif']}}}}</script>
+<link rel="stylesheet" href="style.css?v=20261201k">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+</head>
+<body class="font-body">
+<div id="root"><p style="padding:24px;color:#8fa596">불러오는 중…</p></div>
+<script src="data.js?v=20261201k"></script>
+<script src="app.js?v=20261201k"></script>
+</body>
+</html>
