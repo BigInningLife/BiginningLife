@@ -86,7 +86,9 @@ function migrateR(r,P,np){if(!r)return r;
 function migrateSave(g){if(g&&typeof g==='object'&&!g.league)g.league=LEAGUE_DEFAULT;if(g&&typeof g==='object'&&!g.cid)g.cid=careerId(); // cid: 커리어 고유 번호 (랭킹 중복 등록 방지)
  // 리그 호환 태그 (예전 세이브 = KBO)
  try{if(g&&g.p&&!g.manAge){g.manAge=1;if(typeof g.age==='number')g.age--;(g.history||[]).forEach(h=>{if(typeof h.age==='number')h.age--});if(g.yd&&typeof g.yd.age==='number')g.yd.age--;const F=g.flags||{};if(F.rivalP&&typeof F.rivalP.age==='number')F.rivalP.age--;(F.left||[]).forEach(x=>{if(typeof x.age==='number')x.age--});if(F.twAgeAsk)F.twAgeAsk--}}catch(e){}
- try{if(g&&g.p){const p=g.p;if(ARCH_OLD[p.arch]){p.arch=ARCH_OLD[p.arch];if(p.arch==='gb')(p.pitches||[]).forEach(x=>{if(x.fast)x.n='투심'})}if(!ARCH[p.arch])p.arch=p.type==='P'?'fire':'five';if(p.two&&!ARCH[p.two.arch])p.two.arch='slug';migrateR(p.r,p.type==='P',(p.pitches||[]).length);if(p.two)migrateR(p.two.r,false)}}catch(e){}return g}
+ try{if(g&&g.p){const p=g.p;if(ARCH_OLD[p.arch]){p.arch=ARCH_OLD[p.arch];if(p.arch==='gb')(p.pitches||[]).forEach(x=>{if(x.fast)x.n='투심'})}if(!ARCH[p.arch])p.arch=p.type==='P'?'fire':'five';if(p.two&&!ARCH[p.two.arch])p.two.arch='slug';migrateR(p.r,p.type==='P',(p.pitches||[]).length);if(p.two)migrateR(p.two.r,false)}}catch(e){}
+ // 예전 세이브: 타자 전향 뒤에도 남아 있던 투수 전용 대기 이벤트 정리 (큐가 비면 그대로 둔다)
+ try{if(g&&g.p&&Array.isArray(g.queue)&&g.queue.length){const LP=['신구종 장착 제안','구종 봉인 제안','투구폼 교정 제안'],q=g.queue.filter(x=>needOk(g,x)&&!(!x.need&&g.p.type!=='P'&&LP.includes(x.title)));if(q.length)g.queue=q}}catch(e){}return g}
 const ARCH={
  contact:{name:'교타자',type:'H',bias:{con:7,eye:4,sta:2,pow:-5,wt:-2},mis:'pow',main:['con','eye','sta'],desc:'어떤 공이든 맞혀내는 배트 컨트롤'},
  slug:{name:'거포',type:'H',bias:{pow:7,wt:4,con:-2,spd:-5},mis:'spd',main:['pow','wt','eye'],desc:'담장을 넘기는 한 방 · 삼진은 많다'},
@@ -173,6 +175,16 @@ const cnt=(n,k)=>n.awards.filter(a=>a.k===k).length;
 
 // ================= 이벤트 =================
 function ev(who,speaker,title,text,choices,extra){return Object.assign({id:uid(),type:'event',who,speaker,title,text,choices},extra||{})}
+// 이벤트 유효 조건(need): 큐에 미리 쌓아 둔 이벤트가 전향·보직 변경·입대·시즌 아웃 같은 큰 변화 뒤에도 그대로 뜨지 않게 한다
+// t: 만들 때 투/타(P·H) · pos: 만들 때 보직/포지션 · two: 투타겸업 여부 · nomil: 군 복무 중엔 불가 · fit: 시즌 아웃 부상이면 불가
+const needOf=(n,e,o)=>{if(e)e.need=Object.assign(e.need||{},o);return e};
+function seasonOut(n){const w=n.flags&&n.flags.injWin;return !!(w&&w.year===n.year&&w.a<=3&&w.b>=12)}
+function needOk(n,e){const d=e&&e.need;if(!d)return true;const p=n.p;
+ if(d.t&&p.type!==d.t)return false;if(d.pos&&p.pos!==d.pos)return false;if(d.two!==undefined&&!!p.two!==d.two)return false;
+ if(d.nomil&&n.phase==='military')return false;if(d.fit&&seasonOut(n))return false;return true}
+// 큰 변화 직후 호출: 대기 중인 이벤트와 시즌 중 부상 예약을 다시 검증한다
+function needPurge(n){n.queue=(n.queue||[]).filter(x=>needOk(n,x));
+ if(n.pendInj&&!needOk(n,n.pendInj)){n.pendInj=null;if(n.stage==='season'&&isPro(n.phase)){const r=injuryEvent(n);if(r&&r.injMonth!=='2월')n.pendInj=needOf(n,r,{t:n.p.type})}}}
 function notice(title,text,who,speaker){return {id:uid(),type:'notice',who:who||'news',speaker:speaker||'알림',title,text,choices:[{label:'확인'}]}}
 function numberEvent(n,team,league,why,from){
  return {id:uid(),type:'number',who:'front',speaker:`${TEAM[team].name} 구단`,title:`${TEAM[team].name} ${why}`,
@@ -290,11 +302,11 @@ function buildPre(n){
  else if(n.phase==='milb')milbPre(n).forEach(x=>q.push(x));
  else if(n.phase==='kbo'||n.phase==='mlb'||n.phase==='npb'){
   if(n.phase==='npb')npbPre(n).forEach(x=>q.push(x));
-  const inj=injuryEvent(n);if(inj){if(inj.injMonth==='2월')q.push(inj);else n.pendInj=inj}
-  if(n.phase==='kbo'){mediaDay(n).forEach(x=>q.push(x));const cv=convertEvent(n);if(cv)q.push(cv);const iv=cv?null:interview(n);if(iv)q.push(iv);const ce=chanceEvent(n);if(ce)q.push(ce)}
-  if(p.type==='P'&&chance(.25)){const e=pitchEvent(n);if(e)q.push(e)}
-  else if(chance(.18))q.push(formEvent(n));
-  if(chance(.35))q.push(flavorPro(n));
+  const inj=injuryEvent(n);if(inj){if(inj.injMonth==='2월')q.push(inj);else n.pendInj=needOf(n,inj,{t:p.type})}
+  if(n.phase==='kbo'){mediaDay(n).forEach(x=>q.push(needOf(n,x,{fit:1})));const cv=convertEvent(n);if(cv)q.push(needOf(n,cv,{t:'P'}));const iv=cv?null:interview(n);if(iv)q.push(needOf(n,iv,{t:p.type,pos:p.pos,fit:1}));const ce=chanceEvent(n);if(ce)q.push(needOf(n,ce,{t:p.type,pos:p.pos,fit:1}))}
+  if(p.type==='P'&&chance(.25)){const e=pitchEvent(n);if(e)q.push(needOf(n,e,{t:'P'}))}
+  else if(chance(.18))q.push(needOf(n,formEvent(n),{t:p.type,two:!!p.two}));
+  if(chance(.35)){const fp=needOf(n,flavorPro(n),{t:p.type,two:!!p.two});if(fp&&fp.title==='슬럼프 면담')fp.need.fit=1;q.push(fp)}
  }
  return q}
 
@@ -343,7 +355,7 @@ function superRookieEvent(n){if(n.source!=='hs'||n.age>19||n.flags.legend||n.fla
 function signPro(n,team,bonus){
  n.phase='kbo';n.team=team;n.salary=3000;n.bonus=bonus;n.grade=null;n.proStart=n.year+1;
  n.fa={service:0,need:n.source==='univ'?7:8,count:0};
- n.queue.unshift(numberEvent(n,team,'kbo','입단 · 등번호 선택'));{const sr=superRookieEvent(n);if(sr)n.queue.splice(1,0,sr)}makeRival(n);if(n.p.two&&!n.flags.twoWay)n.queue.splice(1,0,twoWayEvent(n))}
+ n.queue.unshift(numberEvent(n,team,'kbo','입단 · 등번호 선택'));if(n.p.two&&!n.flags.twoWay)n.flags.srDefer=1;else{const sr=superRookieEvent(n);if(sr)n.queue.splice(1,0,sr)}makeRival(n);if(n.p.two&&!n.flags.twoWay)n.queue.splice(1,0,twoWayEvent(n))} // 투타겸업 신인은 투/타를 고른 뒤에 슈퍼루키 판정 (고른 쪽 능력치로)
 
 // ---- 프로 ----
 // ================= 조장 · 주장 =================
@@ -597,8 +609,8 @@ function buildOff(n){
   else if(N.years<=0)q.push(npbEndEvent(n,false));
   else if(N.opt&&N.seasons===1){if(w<1&&chance(.65)){N.years=0;q.push(npbEndEvent(n,false,true))}else q.push(notice('계약 옵션 실행',`${jo(TEAM[N.team].name,'이','가')} 계약 옵션(+1년)을 실행했다. 일본에서 한 시즌 더 뛴다.`,'front',`${TEAM[N.team].name} 구단`))}
  }
- if(isPro(n.phase)){const ad=adEvent(n);if(ad)q.push(ad)}
- if(isPro(n.phase)){if(n.flags.dokgi===n.year)q.push(dokgiEvent(n));else{const le=lifeEvent(n);if(le)q.push(le)}}
+ if(isPro(n.phase)){const ad=adEvent(n);if(ad)q.push(needOf(n,ad,{nomil:1}))}
+ if(isPro(n.phase)){if(n.flags.dokgi===n.year)q.push(dokgiEvent(n));else{const le=lifeEvent(n);if(le)q.push(le.title==='사생활 논란'?needOf(n,le,{nomil:1}):le)}}
  return q}
 
 function finalEvent(n,i){
@@ -688,6 +700,7 @@ function resolve(n,i,val){
  if(c.act&&ACT[c.act])res=ACT[c.act](n,val!==undefined?val:c.arg,e);
  if(res&&n.phase!=='ended')n.queue.unshift(typeof res==='string'?notice(e.title,res,e.who,e.speaker):res);
  {const tk1=teamKey(n);if(tk1!==tk0)n.queue=n.queue.filter(x=>!x.tk||x.tk===tk1)}
+ needPurge(n); // 전향·보직 변경·입대·시즌 아웃 수술 뒤 앞뒤가 안 맞게 된 대기 이벤트 제거
  {const dm=n.p.r.clutch-m0-(n._moSkip||0);delete n._moSkip;if(dm&&n.phase!=='ended')moraleAdd(n,dm*.45);
   const a=moOf(n);if(Math.abs(a-mo0)>=.05&&n.phase!=='ended'){const t=n.queue.find(x=>!ids.has(x.id)&&(x.type==='snsfeed'||x.type==='notice'));if(t&&!t.mo)t.mo={b:mo0,a}}}
  while(n.queue.length&&n.queue[0].req&&n.queue[0].req!==n.phase)n.queue.shift();
@@ -1304,7 +1317,8 @@ ACT.roleTake=(n,k)=>{n.role={kind:k,team:n.team,since:n.year};n.legacyBonus+=k==
 ACT.roleDrop=(n,k)=>{const P=n.p.type==='P',key=P?'ctrl':'eye';n.role=null;n.p.r[key]=clamp(n.p.r[key]+2,1,100);n.p.r.clutch=clamp(n.p.r.clutch+2,1,100);news(n,`${roleName(n,k)} 사임`);
  return `"이제 제 야구에만 집중하겠습니다." 완장을 내려놓았다.\n어깨가 한결 가볍다. (${LABEL[key]} +2, 클러치 +2)`};
 ACT.roleKeep=(n,k)=>{n.p.r.clutch=clamp(n.p.r.clutch+1,1,100);n.legacyBonus+=.3;return '"제가 흔들리면 팀이 흔들립니다. 끝까지 맡겠습니다."\n감독이 말없이 어깨를 두드렸다. (클러치 +1)'};
-ACT.twoPick=(n,k)=>{const p=n.p;
+ACT.twoPick=(n,k)=>{const r=_twoPick0(n,k);if(n.flags.srDefer){delete n.flags.srDefer;const sr=superRookieEvent(n);if(sr)n.queue.unshift(sr)}return r};
+const _twoPick0=(n,k)=>{const p=n.p;
  if(k==='TW'){n.flags.twTrial=n.year+1;const oP=ovr(p),oH=ovr(hView(p)),low=Math.max(oP,oH)<58;n.mods.shareAdj=(n.mods.shareAdj||0)-(low?.45:.15);n.flags.twYears=(n.flags.twYears||0)+1;
   return low?'"그 실력으로는 1군에 둘 수 없다. 퓨처스에서 둘 다 증명해라."\n2군 구장에서 불펜 피칭과 배팅 훈련을 하루에 다 소화하는 강행군이 이어진다. (퓨처스 위주 출전)':'"한 시즌만 지켜보마. 결과로 증명해라."\n불펜 피칭과 배팅 훈련을 하루에 다 소화하는 강행군이 시작됐다. (출전 기회 감소)'}
  if(k==='H'){const t=p.two;p.type='H';p.r=t.r;p.arch=t.arch;p.pos=t.pos;p.pitches=[];delete p.two;news(n,'투타겸업 마감 · 타자 전념');keysOf(p).forEach(x=>p.r[x]=clamp(p.r[x]+2,1,100));p.r.clutch=clamp(p.r.clutch+1,1,100);
@@ -1894,6 +1908,53 @@ async function readSaveCode(code){const c=String(code||'').replace(/\s+/g,'');if
  if(m[1]==='RTL2Z'){if(typeof DecompressionStream==='undefined')throw new Error('nozip');z=await zpipe(z,DecompressionStream)}
  const d=JSON.parse(new TextDecoder().decode(z));if(!d||!d.hall||!d.hall.retired||!d.hall.hof)throw new Error('bad');saveHall(d.hall);
  if(d.save&&d.save.v===1)localStorage.setItem('mdrn_save',JSON.stringify(d.save));return d}
+
+// ================= 저장 안전장치 · 클라우드 이어하기 코드 (20261202e) =================
+// 브라우저마다(카톡 인앱 / 크롬 / 사파리) 저장 공간이 따로라서, 10자리 이어하기 코드로 Firestore cloud_saves/{코드}에 저장해 어디서든 이어간다.
+const IS_KAKAO=typeof navigator!=='undefined'&&/KAKAOTALK/i.test(navigator.userAgent||'');
+const STORE_OK=(()=>{try{const k='__mdrn_t';localStorage.setItem(k,'1');const ok=localStorage.getItem(k)==='1';localStorage.removeItem(k);return ok}catch(e){return false}})();
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){} // 브라우저가 저장소를 임의로 지우지 않도록 요청
+const CS_AB='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+// 일부 인앱 브라우저·설정은 브라우저를 닫을 때 localStorage만 비우기도 해서, 세이브를 IndexedDB에도 한 벌 더 둔다
+const IDB={p:null};
+function idbOpen(){if(IDB.p)return IDB.p;IDB.p=new Promise((ok,no)=>{try{const r=indexedDB.open('mdrn',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}}).catch(()=>{IDB.p=null;return null});return IDB.p}
+async function idbSet(k,v){const db=await idbOpen();if(!db)return;try{const t=db.transaction('kv','readwrite');if(v==null)t.objectStore('kv').delete(k);else t.objectStore('kv').put(v,k)}catch(e){}}
+async function idbGet(k){const db=await idbOpen();if(!db)return null;return new Promise(ok=>{try{const r=db.transaction('kv','readonly').objectStore('kv').get(k);r.onsuccess=()=>ok(r.result==null?null:r.result);r.onerror=()=>ok(null)}catch(e){ok(null)}})}
+const ckGet=()=>{try{const m=document.cookie.match(/(?:^|; )mdrn_cloud=([A-Z2-9]{10})/);return m?m[1]:''}catch(e){return ''}};
+const ckSet=id=>{try{document.cookie='mdrn_cloud='+(id||'')+'; path=/; SameSite=Lax; max-age='+(id?63072000:0)+(location.protocol==='https:'?'; Secure':'')}catch(e){}};
+const csGet=()=>{let v='';try{v=localStorage.getItem('mdrn_cloud')||''}catch(e){}if(!/^[A-Z2-9]{10}$/.test(v)){v=ckGet();if(v)try{localStorage.setItem('mdrn_cloud',v)}catch(e){}}return /^[A-Z2-9]{10}$/.test(v)?v:''};
+const csSet=id=>{try{if(id)localStorage.setItem('mdrn_cloud',id);else localStorage.removeItem('mdrn_cloud')}catch(e){}ckSet(id);idbSet('cloud',id||null)};
+const csFmt=id=>id?id.slice(0,5)+'-'+id.slice(5):'';
+const csParse=v=>{const t=String(v||'').toUpperCase().replace(/[\s-]/g,'');return /^[A-Z2-9]{10}$/.test(t)?t:''};
+function csNew(){const u=new Uint8Array(10);if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(u);else for(let i=0;i<10;i++)u[i]=Math.random()*256;return Array.from(u,b=>CS_AB[b&31]).join('')}
+const lsTs=()=>{try{return +localStorage.getItem('mdrn_save_ts')||0}catch(e){return 0}};
+const csErr=e=>e&&e.message==='nofb'?'서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.':e&&e.code==='permission-denied'?'서버 저장이 아직 열려 있지 않아요. (관리자 설정이 필요해요)':'서버 저장에 실패했어요. 잠시 뒤 다시 시도해 주세요.';
+async function csPush(id,save){const F=await fbDB();if(!F)throw new Error('nofb');const d=await makeSaveCode(save);const at=lsTs()||Date.now();
+ await rkTO(F.fs.collection('cloud_saves').doc(id).set({d,at,ts:F.fv.serverTimestamp()}),10000);CS.st='ok';CS.last=Date.now();return at}
+async function csPull(id){const F=await fbDB();if(!F)throw new Error('nofb');const s=await rkTO(F.fs.collection('cloud_saves').doc(id).get(),10000);
+ if(!s.exists)return null;const x=s.data();return x&&typeof x.d==='string'?{d:x.d,at:Number(x.at)||0}:null}
+async function csDecode(code){const c=String(code||'').replace(/\s+/g,''),m=c.match(/^(RTL2Z?)-([0-9a-z]+)-([A-Za-z0-9_-]+)$/);if(!m)return null; // 부작용 없이 해독만
+ let z=scXor(unb64u(m[3]));if(scSum(z)!==m[2])return null;if(m[1]==='RTL2Z'){if(typeof DecompressionStream==='undefined')return null;z=await zpipe(z,DecompressionStream)}
+ const d=JSON.parse(new TextDecoder().decode(z));return d&&d.hall&&d.hall.retired&&d.hall.hof?d:null}
+const CS={t:0,g:null,busy:false,st:'',last:0};
+// 주소가 두 개(biginninglife.com / biginninglife-dc.pages.dev)면 브라우저는 저장 공간을 따로 쓴다.
+// pages.dev로 들어오면 그 주소에 있던 세이브를 주소 뒤(#move=…, 서버로 전송되지 않음)에 실어 biginninglife.com으로 옮긴다.
+const CANON_HOST='biginninglife.com',ALT_HOSTS=['biginninglife-dc.pages.dev','www.biginninglife.com'];
+setTimeout(async()=>{try{if(typeof location==='undefined'||!ALT_HOSTS.includes(location.hostname))return;let tail='';
+ try{const hasSave=!!localStorage.getItem('mdrn_save'),h=loadHall(),hasHall=Object.keys(h.retired||{}).length||(h.hof||[]).length;
+  if(hasSave||hasHall||csGet())tail='#move='+(lsTs()||Date.now())+'~'+csGet()+'~'+await makeSaveCode(undefined)}catch(e){tail=''}
+ location.replace('https://'+CANON_HOST+'/'+location.search+tail)}catch(e){}},0); // 스크립트가 다 읽힌 뒤 실행
+function csQueue(g){if(!csGet())return;CS.g=g;clearTimeout(CS.t);CS.t=setTimeout(csFlush,6000)} // 진행할 때마다 6초 묶어서 자동 업로드
+async function csFlush(){clearTimeout(CS.t);const id=csGet(),g=CS.g;if(!id||!g||CS.busy)return;CS.g=null;CS.busy=true;
+ try{await csPush(id,g.phase!=='ended'?g:null)}catch(e){CS.st='fail';if(!CS.g)CS.g=g}CS.busy=false}
+if(typeof document!=='undefined'&&document.addEventListener){document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')csFlush()});window.addEventListener('pagehide',()=>csFlush())}
+function SaveNotice({ err }) {const [hide, setHide] = useState(false);
+  if (hide || !(err || IS_KAKAO) || (!err && csGet())) return null;
+  const ext = () => {location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);};
+  return React.createElement("div", { className: "card p-4 mt-3 border border-[#e5b34f]/60" },
+  React.createElement("div", { className: "font-bold text-[15px]" }, err ? '⚠️ 이 브라우저에는 저장이 안 되고 있어요' : '💬 카카오톡 안에서 열었어요'),
+  React.createElement("p", { className: "text-[13px] text-mute mt-1.5 leading-relaxed" }, err ? '사생활 보호(시크릿) 모드이거나 저장 공간이 막혀 있을 수 있어요. 이대로 창을 닫으면 진행이 사라져요. ☰ 메뉴 → [이어하기 코드]를 만들어 두면 서버에 자동 저장돼요.' : '카톡·크롬·사파리는 저장 공간이 서로 따로예요. 여기서 한 게임은 카톡에서만 이어져요. 다른 브라우저에서도 이어하려면 ☰ 메뉴 → [이어하기 코드]를 만들어 두세요.'),
+  React.createElement("div", { className: "grid grid-cols-2 gap-2 mt-3" }, IS_KAKAO ? React.createElement("button", { className: "btn btn-g !h-10 !text-[13px]", onClick: ext }, '기본 브라우저로 열기') : React.createElement("span", null), React.createElement("button", { className: "btn btn-g !h-10 !text-[13px]", onClick: () => setHide(true) }, '닫기')));}
 
 // ================= ① 승부처 미니게임 =================
 // 대상 경기: 한국시리즈 6·7차전, 월드시리즈·재팬시리즈 최종전(별도 카드), WBC·올림픽·프리미어12 결승 (경기 승패 = 미니게임 결과, 확률은 기존과 동일)
@@ -3555,8 +3616,13 @@ function stageIdx(g) {if (g.stage === 'season') return 0;if (g.stage === 'report
 // 언어 · 화면 모드 선택 (우측 상단) · 선택은 브라우저에 저장
 const THEMES = [['system', '시스템 모드', '◐'], ['light', '라이트 모드', '☀️'], ['dark', '다크 모드', '🌙']];
 // ☰ 메뉴: 언어 · 화면 모드 · 홈으로 · 세이브 코드 생성 (기기 간 이어하기)
-function MenuBtn({ fixed, onHome, getSave }) {const [open, setOpen] = useState(false),[view, setView] = useState(''),[l, setL] = useState(LANG),[t, setT] = useState(typeof THEME !== 'undefined' ? THEME : 'dark'),[code, setCode] = useState(''),[msg, setMsg] = useState(''),ta = useRef(null);
-  const close = () => {setOpen(false);setView('');setCode('');setMsg('');};
+function MenuBtn({ fixed, onHome, getSave }) {const [open, setOpen] = useState(false),[view, setView] = useState(''),[l, setL] = useState(LANG),[t, setT] = useState(typeof THEME !== 'undefined' ? THEME : 'dark'),[code, setCode] = useState(''),[msg, setMsg] = useState(''),ta = useRef(null),[cid, setCid] = useState(csGet()),[cmsg, setCmsg] = useState(''),[cbusy, setCbusy] = useState(false);
+  const close = () => {setOpen(false);setView('');setCode('');setMsg('');setCmsg('');};
+  const curSave = () => {const s = getSave ? getSave() : undefined;return s && s.phase !== 'ended' ? s : s ? null : undefined;};
+  const cloudSave = async (id) => {setCbusy(true);setCmsg('');try {await csPush(id, curSave());setCmsg('서버에 저장했어요. 이제 진행할 때마다 자동으로 저장돼요.');} catch (e) {CS.st = 'fail';setCmsg(csErr(e));}setCbusy(false);};
+  const cloudNew = () => {const id = csNew();csSet(id);setCid(id);cloudSave(id);};
+  const cloudCopy = async () => {try {await navigator.clipboard.writeText(csFmt(cid));setCmsg('코드를 복사했어요. 카톡 나와의 채팅 등에 꼭 적어 두세요.');} catch (e) {setCmsg('자동 복사가 막혀 있어요. 위 코드를 직접 적어 두세요.');}};
+  const cloudOff = () => {csSet('');setCid('');setCmsg('이 브라우저에서 연결을 해제했어요. 서버의 기록은 코드로 다시 불러올 수 있어요.');};
   const gen = async () => {setView('code');setCode('');setMsg('');try {const s = getSave ? getSave() : undefined;setCode(await makeSaveCode(s && s.phase !== 'ended' ? s : s ? null : undefined));} catch (e) {setMsg('코드를 만들지 못했어요. 다시 시도해 주세요.');}};
   const copy = async () => {try {await navigator.clipboard.writeText(code);setMsg('복사했어요. 다른 기기의 [게임 시작 → 코드 붙여넣기]에 넣으면 이 시점부터 이어져요.');} catch (e) {if (ta.current) {ta.current.focus();ta.current.select();}setMsg('자동 복사가 막혀 있어요. 위 코드를 길게 눌러 직접 복사해 주세요.');}};
   const Row = ({ ic, label, onClick, on, sub }) => /*#__PURE__*/React.createElement("button", { onClick: onClick, className: `w-full flex items-center gap-3 px-4 h-12 text-left text-[15px] font-bold ${on ? 'bg-black/20' : ''}` }, /*#__PURE__*/React.createElement("span", { "aria-hidden": "true", className: "w-6 text-center" }, ic), /*#__PURE__*/React.createElement("span", { className: "flex-1" }, label), sub && /*#__PURE__*/React.createElement("span", { translate: "no", className: "text-[12px] text-mute font-normal" }, sub), /*#__PURE__*/React.createElement("span", { "aria-hidden": "true", className: "text-mute text-[12px]" }, on ? '▴' : '▾'));
@@ -3572,6 +3638,14 @@ function MenuBtn({ fixed, onHome, getSave }) {const [open, setOpen] = useState(f
   view === 'theme' && /*#__PURE__*/React.createElement("div", { className: "px-4 pb-3 grid grid-cols-3 gap-1.5" }, THEMES.map(([k, nm, ic]) => /*#__PURE__*/React.createElement("button", { key: k, onClick: () => {setTheme(k);setT(k);}, className: `chip h-9 text-[13px] ${t === k ? 'on' : ''}` }, ic, " ", nm))), /*#__PURE__*/
   React.createElement("div", { className: "h-px bg-line" }), /*#__PURE__*/
   React.createElement("button", { disabled: !onHome, onClick: () => {close();onHome && onHome();}, className: "w-full flex items-center gap-3 px-4 h-12 text-left text-[15px] font-bold disabled:opacity-40" }, /*#__PURE__*/React.createElement("span", { "aria-hidden": "true", className: "w-6 text-center" }, "\uD83C\uDFE0"), /*#__PURE__*/React.createElement("span", { className: "flex-1" }, "\uD648 \uD654\uBA74\uC73C\uB85C \uC774\uB3D9")), /*#__PURE__*/
+  React.createElement("div", { className: "h-px bg-line" }), /*#__PURE__*/
+  React.createElement(Row, { ic: "\u2601\uFE0F", label: "\uC774\uC5B4\uD558\uAE30 \uCF54\uB4DC", sub: cid ? csFmt(cid) : '', on: view === 'cloud', onClick: () => {setCmsg('');setView(view === 'cloud' ? '' : 'cloud');} }),
+  view === 'cloud' && /*#__PURE__*/React.createElement("div", { className: "px-4 pb-4" }, /*#__PURE__*/React.createElement("p", { className: "text-[12px] text-mute" }, '진행 상황을 서버에 자동 저장해요. 카톡·크롬·사파리·다른 기기 어디서든 [게임 시작 → 코드로 이어하기]에 이 코드를 넣으면 이어져요.'),
+  cid ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", { translate: "no", className: "mt-2 rounded-xl bg-black/20 border border-line py-3 text-center font-num text-[24px] tracking-widest select-all" }, csFmt(cid)),
+    /*#__PURE__*/React.createElement("div", { className: "grid grid-cols-2 gap-2 mt-2" }, /*#__PURE__*/React.createElement("button", { onClick: cloudCopy, className: "btn btn-g !h-11" }, '📋 복사'), /*#__PURE__*/React.createElement("button", { disabled: cbusy, onClick: () => cloudSave(cid), className: "btn btn-p !h-11" }, cbusy ? '저장 중…' : '지금 저장')),
+    /*#__PURE__*/React.createElement("p", { className: "text-[11px] text-mute mt-2" }, CS.st === 'fail' ? '⚠️ 마지막 서버 저장에 실패했어요.' : CS.last ? '마지막 서버 저장: ' + new Date(CS.last).toLocaleTimeString() : '', ' ', /*#__PURE__*/React.createElement("button", { onClick: cloudOff, className: "underline" }, '이 브라우저에서 연결 해제'))) :
+  /*#__PURE__*/React.createElement("button", { disabled: cbusy, onClick: cloudNew, className: "btn btn-p mt-2 !h-11" }, cbusy ? '만드는 중…' : '☁️ 이어하기 코드 만들기'),
+  cmsg && /*#__PURE__*/React.createElement("p", { className: "text-[12px] mt-2" }, cmsg), /*#__PURE__*/React.createElement("p", { className: "text-[11px] text-mute mt-1" }, '코드를 아는 사람은 누구나 이 기록을 불러올 수 있으니 남에게 알려 주지 마세요.')), /*#__PURE__*/
   React.createElement("div", { className: "h-px bg-line" }), /*#__PURE__*/
   React.createElement(Row, { ic: "\uD83D\uDCBE", label: "\uC138\uC774\uBE0C \uCF54\uB4DC \uC0DD\uC131", on: view === 'code', onClick: () => view === 'code' ? setView('') : gen() }),
   view === 'code' && /*#__PURE__*/React.createElement("div", { className: "px-4 pb-4" }, /*#__PURE__*/React.createElement("p", { className: "text-[12px] text-mute" }, "\uC9C4\uD589 \uC911\uC778 \uCEE4\uB9AC\uC5B4\uC640 \uBA85\uC608\uC758 \uC804\uB2F9\uC744 \uC554\uD638\uD654\uB41C \uCF54\uB4DC \uD55C \uC904\uB85C \uB9CC\uB4E4\uC5B4\uC694. PC \u2194 \uC2A4\uB9C8\uD2B8\uD3F0 \uC774\uB3D9\uD560 \uB54C \uC368 \uC8FC\uC138\uC694."),
@@ -4818,27 +4892,29 @@ function RankTop3({ onMore }) {const b = useRank(0);
   React.createElement("button", { className: "mt-3 text-[13px] text-gold font-bold", onClick: onMore }, "\uC804\uCCB4 \uB7AD\uD0B9 \uBCF4\uAE30 \u203A"));}
 // [⚾ 게임 시작] → 새로 시작 / 이어하기 / 코드 붙여넣기
 function StartPick({ hasSave, onNew, onLoad, onCode, onClose }) {const [paste, setPaste] = useState(false),[code, setCode] = useState(''),[msg, setMsg] = useState(''),[busy, setBusy] = useState(false);
-  const go = async () => {setBusy(true);setMsg('');try {const d = await readSaveCode(code);const r = onCode(d);if (r) setMsg(r);} catch (e) {setMsg(e && e.message === 'nozip' ? '이 브라우저는 압축 코드를 풀 수 없어요. 최신 브라우저에서 다시 시도해 주세요.' : '코드가 올바르지 않아요. 처음부터 끝까지 빠짐없이 붙여넣어 주세요.');}setBusy(false);};
+  const go = async () => {setBusy(true);setMsg('');try {const id = csParse(code);let d;
+      if (id) {const x = await csPull(id);if (!x) {setMsg('이 코드로 저장된 기록을 찾지 못했어요. 코드를 다시 확인해 주세요.');setBusy(false);return;}d = await readSaveCode(x.d);csSet(id);try {localStorage.setItem('mdrn_save_ts', String(x.at || Date.now()));} catch (e) {}} else d = await readSaveCode(code);
+      const r = onCode(d);if (r) setMsg(r);} catch (e) {setMsg(e && (e.message === 'nofb' || e.code) ? csErr(e) : e && e.message === 'nozip' ? '이 브라우저는 압축 코드를 풀 수 없어요. 최신 브라우저에서 다시 시도해 주세요.' : '코드가 올바르지 않아요. 처음부터 끝까지 빠짐없이 붙여넣어 주세요.');}setBusy(false);};
   const Opt = ({ ic, t, s, onClick, dis }) => /*#__PURE__*/React.createElement("button", { disabled: dis, onClick: onClick, className: "choice !flex items-center gap-3 disabled:opacity-40" }, /*#__PURE__*/React.createElement("span", { "aria-hidden": "true", className: "text-[26px] w-9 text-center" }, ic), /*#__PURE__*/React.createElement("span", { className: "flex-1 min-w-0" }, /*#__PURE__*/React.createElement("span", { className: "block font-bold text-[16px]" }, t), /*#__PURE__*/React.createElement("span", { className: "block text-[13px] text-mute mt-0.5" }, s)));
   return /*#__PURE__*/React.createElement(Modal, { title: "\uAC8C\uC784 \uC2DC\uC791", onClose: onClose },
   !paste ? /*#__PURE__*/React.createElement("div", { className: "space-y-2.5" }, /*#__PURE__*/React.createElement(Opt, { ic: "\uD83C\uDD95", t: "\uC0C8\uB85C \uC2DC\uC791", s: "\uBAA8\uB4DC\uB97C \uACE8\uB77C \uC0C8 \uCEE4\uB9AC\uC5B4\uB97C \uC2DC\uC791\uD574\uC694", onClick: onNew }), /*#__PURE__*/
   React.createElement(Opt, { ic: "\u25B6\uFE0F", t: "\uC774\uC5B4\uD558\uAE30", s: hasSave ? '이 기기에 저장된 커리어를 이어서 해요' : '이 기기에 저장된 커리어가 없어요', dis: !hasSave, onClick: onLoad }), /*#__PURE__*/
-  React.createElement(Opt, { ic: "\uD83D\uDCCB", t: "\uCF54\uB4DC \uBD99\uC5EC\uB123\uAE30", s: "\uB2E4\uB978 \uAE30\uAE30\uC5D0\uC11C \uBCF5\uC0AC\uD55C \uC138\uC774\uBE0C \uCF54\uB4DC\uB85C \uC774\uC5B4\uC11C \uD574\uC694", onClick: () => setPaste(true) })) : /*#__PURE__*/
-  React.createElement("div", null, /*#__PURE__*/React.createElement("p", { className: "text-[14px]" }, "\uB2E4\uB978 \uAE30\uAE30\uC758 [\u2630 \uBA54\uB274 \u2192 \uC138\uC774\uBE0C \uCF54\uB4DC \uC0DD\uC131]\uC5D0\uC11C \uBCF5\uC0AC\uD55C \uCF54\uB4DC\uB97C \uBD99\uC5EC\uB123\uC5B4 \uC8FC\uC138\uC694."), /*#__PURE__*/
-  React.createElement("textarea", { autoFocus: true, value: code, onChange: (e) => setCode(e.target.value), placeholder: "\uC138\uC774\uBE0C \uCF54\uB4DC\uB97C \uC5EC\uAE30\uC5D0 \uBD99\uC5EC\uB123\uAE30", className: "w-full h-28 mt-3 rounded-xl bg-black/20 border border-line p-2 text-[12px] font-num outline-none focus:border-stitch" }),
+  React.createElement(Opt, { ic: "\uD83D\uDCCB", t: "\uCF54\uB4DC\uB85C \uC774\uC5B4\uD558\uAE30", s: "10\uC790\uB9AC \uC774\uC5B4\uD558\uAE30 \uCF54\uB4DC\uB098 \uC138\uC774\uBE0C \uCF54\uB4DC\uB85C \uB2E4\uB978 \uBE0C\uB77C\uC6B0\uC800\u00B7\uAE30\uAE30\uC758 \uCEE4\uB9AC\uC5B4\uB97C \uC774\uC5B4\uC694", onClick: () => setPaste(true) })) : /*#__PURE__*/
+  React.createElement("div", null, /*#__PURE__*/React.createElement("p", { className: "text-[14px]" }, "[\u2630 \uBA54\uB274 \u2192 \uC774\uC5B4\uD558\uAE30 \uCF54\uB4DC]\uC758 10\uC790\uB9AC \uCF54\uB4DC(\uC608: ABCDE-23456)\uB098, [\uC138\uC774\uBE0C \uCF54\uB4DC \uC0DD\uC131]\uC73C\uB85C \uBCF5\uC0AC\uD55C \uAE34 \uCF54\uB4DC\uB97C \uB123\uC5B4 \uC8FC\uC138\uC694."), /*#__PURE__*/
+  React.createElement("textarea", { autoFocus: true, value: code, onChange: (e) => setCode(e.target.value), placeholder: "\uC774\uC5B4\uD558\uAE30 \uCF54\uB4DC \uB610\uB294 \uC138\uC774\uBE0C \uCF54\uB4DC", className: "w-full h-28 mt-3 rounded-xl bg-black/20 border border-line p-2 text-[12px] font-num outline-none focus:border-stitch" }),
   msg && /*#__PURE__*/React.createElement("p", { className: "text-[13px] mt-2 text-[#ff9a8f]" }, msg), /*#__PURE__*/
   React.createElement("div", { className: "grid grid-cols-2 gap-2 mt-3" }, /*#__PURE__*/React.createElement("button", { className: "btn btn-g", onClick: () => {setPaste(false);setMsg('');} }, "\uB4A4\uB85C"), /*#__PURE__*/React.createElement("button", { className: "btn btn-p", disabled: !code.trim() || busy, onClick: go }, busy ? '불러오는 중…' : '이어서 플레이')))
   );}
-function Lobby({ onStart, onHall, onLoad, hasSave, onCode }) {const [pick, setPick] = useState(false);
+function Lobby({ onStart, onHall, onLoad, hasSave, onCode, saveErr }) {const [pick, setPick] = useState(false);
   const H = Object.entries(ARCH).filter(([, a]) => a.type === 'H'),P = Object.entries(ARCH).filter(([, a]) => a.type === 'P');
   const Arch = ({ list, t }) => /*#__PURE__*/React.createElement("div", { className: "mt-3" }, /*#__PURE__*/React.createElement("div", { className: "text-[13px] font-bold text-gold" }, t), /*#__PURE__*/React.createElement("ul", { className: "mt-1.5 space-y-2" }, list.map(([k, a]) => /*#__PURE__*/React.createElement("li", { key: k, className: "rounded-xl bg-black/20 px-3 py-2" }, /*#__PURE__*/React.createElement("div", { className: "font-bold text-[14px]" }, a.name), /*#__PURE__*/React.createElement("div", { className: "text-[13px] text-mute" }, a.desc), /*#__PURE__*/React.createElement("div", { className: "text-[12px] text-mute" }, "\uAC15\uC810 ", a.main.map((x) => LABEL[x]).join('·'))))));
   return /*#__PURE__*/React.createElement("div", { className: "min-h-screen" }, pick && /*#__PURE__*/React.createElement(StartPick, { hasSave: hasSave, onClose: () => setPick(false), onNew: () => {setPick(false);onStart();}, onLoad: () => {setPick(false);onLoad();}, onCode: onCode }), /*#__PURE__*/React.createElement(Main, null, /*#__PURE__*/
-  React.createElement(LiveBoard, null), /*#__PURE__*/
+  React.createElement(LiveBoard, null), /*#__PURE__*/React.createElement(SaveNotice, { err: saveErr }), /*#__PURE__*/
   React.createElement("div", { className: "mt-8" }, /*#__PURE__*/React.createElement("img", { src: GAME_LOGO, alt: "\uBE45\uC774\uB2DD \uB77C\uC774\uD504", width: 360, height: 360, decoding: "async", className: "game-logo block mx-auto h-auto w-[min(52vw,200px)]" })), /*#__PURE__*/
   React.createElement("h1", { className: "font-head text-[clamp(28px,10vw,46px)] leading-[1.05] mt-6 whitespace-nowrap text-center game-title" }, "\uBE45\uC774\uB2DD \uB77C\uC774\uD504"), /*#__PURE__*/
   React.createElement("p", { className: "mt-3 text-center leading-relaxed" }, /*#__PURE__*/React.createElement("span", { className: "block text-[16px] font-bold text-gold" }, "\uC778\uC0DD\uC758 \uBE45\uC774\uB2DD\uC744 \uB9CC\uB4E4\uC5B4\uB77C"), /*#__PURE__*/React.createElement("span", { className: "block mt-1 text-[15px] text-balance" }, "\uBB34\uBA85\uC758 \uC720\uB9DD\uC8FC\uC5D0\uC11C, \uB4F1\uBC88\uD638\uAC00 \uC601\uC6D0\uD788 \uB0A8\uB294 \uADF8\uB0A0\uAE4C\uC9C0.")), /*#__PURE__*/
   React.createElement("div", { className: "space-y-2.5 mt-6" }, /*#__PURE__*/
-  React.createElement("button", { className: "btn btn-p", onClick: () => setPick(true) }, "\u26BE \uAC8C\uC784 \uC2DC\uC791"), /*#__PURE__*/
+  hasSave && /*#__PURE__*/React.createElement("button", { className: "btn btn-p", onClick: onLoad }, "\u25B6\uFE0F \uC774\uC5B4\uD558\uAE30"), /*#__PURE__*/React.createElement("button", { className: hasSave ? "btn btn-g" : "btn btn-p", onClick: () => setPick(true) }, "\u26BE \uAC8C\uC784 \uC2DC\uC791"), /*#__PURE__*/
   React.createElement("button", { className: "btn btn-g", onClick: onHall }, "\uD83C\uDFC6 \uBA85\uC608\uC758 \uC804\uB2F9 \xB7 \uB7AD\uD0B9 \uBCF4\uAE30")), /*#__PURE__*/
   React.createElement(RankTop3, { onMore: onHall }), /*#__PURE__*/
   React.createElement(Fold, { title: "\uAC8C\uC784 \uC18C\uAC1C \uBC0F \uD50C\uB808\uC774 \uAC00\uC774\uB4DC" }, /*#__PURE__*/React.createElement("div", { className: "mt-2 space-y-2.5 text-[14px] leading-relaxed text-[#c9d6cc]" }, LOBBY_GUIDE.map((p, i) => /*#__PURE__*/React.createElement("p", { key: i }, p))), /*#__PURE__*/
@@ -4930,7 +5006,25 @@ function App() {
   const [g, setG] = useState(null),[screen, setScreen] = useState('lobby'),[tab, setTab] = useState('home'),[quit, setQuit] = useState(false),[lg, setLg] = useState('KBO');
   setCurLg(g); // 금액 표기(원/달러)는 현재 커리어의 리그를 따른다
   const [save, setSave] = useState(() => {try {const s = JSON.parse(localStorage.getItem('mdrn_save'));return s && s.v === 1 && s.phase !== 'ended' ? migrateSave(s) : null;} catch (e) {return null;}});
-  useEffect(() => {if (!g) return;try {localStorage.setItem('mdrn_save', JSON.stringify(g));} catch (e) {}}, [g]);
+  const [saveErr, setSaveErr] = useState(!STORE_OK),gRef = useRef(null);gRef.current = g;
+  useEffect(() => {if (!g) return;try {localStorage.setItem('mdrn_save', JSON.stringify(g));localStorage.setItem('mdrn_save_ts', String(Date.now()));setSaveErr(false);} catch (e) {setSaveErr(true);}try {idbSet('save', JSON.stringify(g));idbSet('ts', Date.now());} catch (e) {}csQueue(g);}, [g]);
+  useEffect(() => {const m = /^#move=(\d+)~([A-Z2-9]{10})?~(RTL2Z?-[0-9a-z]+-[A-Za-z0-9_-]+)$/.exec(location.hash || '');if (!m) return; // 옛 주소에서 옮겨 온 세이브
+    try {history.replaceState(null, '', location.pathname + location.search);} catch (e) {}
+    (async () => {const at = +m[1],d = await csDecode(m[3]);if (!d || gRef.current) return;if (m[2] && !csGet()) csSet(m[2]);
+      let has = false;try {has = !!localStorage.getItem('mdrn_save');} catch (e) {}if (has && lsTs() >= at) return; // 이 주소의 세이브가 더 최신이면 그대로 둔다
+      saveHall(d.hall);const s = d.save && d.save.v === 1 && d.save.phase !== 'ended' ? migrateSave(d.save) : null;if (!s) return;
+      try {localStorage.setItem('mdrn_save', JSON.stringify(d.save));localStorage.setItem('mdrn_save_ts', String(at));} catch (e) {}idbSet('save', JSON.stringify(d.save));setSave(s);})().catch(() => {});}, []);
+  useEffect(() => {let off = false; // localStorage가 비어 있으면 IndexedDB 사본(·이어하기 코드)으로 되살린다
+    (async () => {let id = csGet();if (!id) {const c = await idbGet('cloud');if (c && /^[A-Z2-9]{10}$/.test(c)) {csSet(c);id = c;}}
+      let has = false;try {has = !!localStorage.getItem('mdrn_save');} catch (e) {}if (has) return;const raw = await idbGet('save');if (off || gRef.current || !raw) return;
+      try {const s0 = JSON.parse(raw);const s = s0 && s0.v === 1 && s0.phase !== 'ended' ? migrateSave(s0) : null;if (!s) return;try {localStorage.setItem('mdrn_save', raw);localStorage.setItem('mdrn_save_ts', String((await idbGet('ts')) || Date.now()));} catch (e) {}setSave((v) => v || s);} catch (e) {}})();
+    return () => {off = true;};}, []);
+  const [ready, setReady] = useState(() => !csGet()); // ready: 서버 세이브 확인이 끝났는지 (항상 메인화면부터 뜨고, 이어하기 버튼이 가장 최신 기록을 가리키게 한다)
+  useEffect(() => {const id = csGet();if (!id) return;let off = false;const tm = setTimeout(() => setReady(true), 4000); // 이어하기 코드가 연결돼 있으면 서버 쪽이 더 최신일 때 그걸로 이어간다
+    csPull(id).then(async (x) => {if (off || gRef.current || !x || !(x.at > lsTs())) return;const d = await csDecode(x.d);if (off || gRef.current || !d) return;
+      saveHall(d.hall);const s = d.save && d.save.v === 1 && d.save.phase !== 'ended' ? migrateSave(d.save) : null;
+      try {if (s) localStorage.setItem('mdrn_save', JSON.stringify(d.save));else localStorage.removeItem('mdrn_save');localStorage.setItem('mdrn_save_ts', String(x.at));} catch (e) {}idbSet('save', s ? JSON.stringify(d.save) : null);setSave(s);}).catch(() => {}).then(() => {clearTimeout(tm);setReady(true);});
+    return () => {off = true;clearTimeout(tm);};}, []);
   useEffect(() => {if (g && g.phase !== 'ended') gsCareerStart(g);}, [g && g.cid]);
   const act = (fn) => {const n = clone(g);fn(n);setG(n);setTab('home');window.scrollTo(0, 0);};
   const actQ = (fn) => {const n = clone(g);fn(n);setG(n);}; // 화면 위치를 유지한 채 갱신 (승부처 미니게임)
@@ -4944,7 +5038,7 @@ function App() {
   const go = (sc) => {setScreen(sc);window.scrollTo(0, 0);};
   const onCode = (d) => {const s = d.save && d.save.v === 1 && d.save.phase !== 'ended' ? migrateSave(d.save) : null;if (!s) return '코드는 읽었지만 진행 중인 커리어가 없어요. 명예의 전당 기록만 옮겨졌어요.';setSave(s);setG(s);setTab('home');setScreen('game');window.scrollTo(0, 0);return null;};
   const home = /*#__PURE__*/React.createElement(MenuBtn, { fixed: true, onHome: screen === 'lobby' || screen === 'title' ? null : () => go('lobby') });
-  if (screen === 'lobby' || screen === 'title') return /*#__PURE__*/React.createElement(React.Fragment, null, home, /*#__PURE__*/React.createElement(Lobby, { hasSave: !!save, onLoad: () => {setG(save);setScreen('game');}, onStart: () => go('league'), onHall: () => go('hall'), onCode: onCode }));
+  if (screen === 'lobby' || screen === 'title') return /*#__PURE__*/React.createElement(React.Fragment, null, home, /*#__PURE__*/React.createElement(Lobby, { saveErr: saveErr, hasSave: !!save, onLoad: () => {setG(save);setScreen('game');}, onStart: () => go('league'), onHall: () => go('hall'), onCode: onCode }));
   if (screen === 'league') return /*#__PURE__*/React.createElement(React.Fragment, null, home, /*#__PURE__*/React.createElement(LeaguePick, { onBack: () => go('lobby'), onPick: (l) => {setLg(l);go('mode');} }));
   if (screen === 'legendM') return /*#__PURE__*/React.createElement(React.Fragment, null, home, /*#__PURE__*/React.createElement(MlbLegendLocked, { league: lg, onBack: () => go('mode') }));
   if (screen === 'hall') return /*#__PURE__*/React.createElement(React.Fragment, null, home, /*#__PURE__*/React.createElement(HallScreen, { hall: loadHall(), onBack: () => go('lobby'), onImported: onImported }));
@@ -4953,12 +5047,12 @@ function App() {
   if (screen === 'create') return /*#__PURE__*/React.createElement(React.Fragment, null, home, /*#__PURE__*/React.createElement(Create, { key: lg, league: lg, onBack: () => go('mode'), onDone: (f, mode) => {saveHall({ retired: {}, hof: [] });setG(lg === 'MLB' ? mlbStart(f, mode) : lg === 'NPB' || lg === 'CPBL' ? lgStart(f, mode, lg) : mode === 2 ? quickStart(f) : newGame(f));setScreen('game');window.scrollTo(0, 0);} }));
   const signOr = (e, i) => {const c = e.choices[i] || {},t = contractOf(c, g);if (t) setSign(Object.assign({ i }, t));else act((n) => resolve(n, i));};
   let body;const G = dispGame(g),e = G.queue[0]; // 화면 표시용 눈금 적용 사본
-  if (g.phase === 'ended') body = /*#__PURE__*/React.createElement(Ending, { g: G, onRestart: () => {try {localStorage.removeItem('mdrn_save');} catch (x) {}saveHall({ retired: {}, hof: [] });setSave(null);setG(null);setTab('home');setScreen('lobby');} });else
+  if (g.phase === 'ended') body = /*#__PURE__*/React.createElement(Ending, { g: G, onRestart: () => {try {localStorage.removeItem('mdrn_save');} catch (x) {}idbSet('save', null);saveHall({ retired: {}, hof: [] });setSave(null);setG(null);setTab('home');setScreen('lobby');} });else
   if (e) body = e.type === 'interview' ? /*#__PURE__*/React.createElement(Interview, { key: e.id, e: e, onChoose: (i) => act((n) => resolve(n, i)) }) : e.type === 'offers' ? /*#__PURE__*/React.createElement(OfferList, { key: e.id, e: e, onChoose: (i) => signOr(e, i) }) : e.type === 'standings' ? /*#__PURE__*/React.createElement(Standings, { key: e.id, e: e, g: G, onDone: () => act((n) => resolve(n, 0)) }) : e.type === 'ceremony' ? /*#__PURE__*/React.createElement(Ceremony, { key: e.id, e: e, onDone: () => act((n) => resolve(n, 0)) }) : e.type === 'ticker' ? /*#__PURE__*/React.createElement(Ticker, { key: e.id, e: e, g: G, onClutch: (id, v) => actQ((n) => clutchApply(n, id, v)), onPick: (id, i) => actQ((n) => allstarPick(n, id, i)), onDone: () => act((n) => resolve(n, 0)) }) : e.type === 'clutch' ? /*#__PURE__*/React.createElement(ClutchCard, { key: e.id, e: e, g: G, onClutch: (v) => actQ((n) => clutchApply(n, e.id, v)), onDone: () => act((n) => resolve(n, 0)) }) : e.type === 'snsfeed' ? /*#__PURE__*/React.createElement(SnsFeed, { key: e.id, e: e, g: G, onDone: () => act((n) => resolve(n, 0)) }) : e.type === 'award' ? /*#__PURE__*/React.createElement(AwardShot, { key: e.id, e: e, g: G, onDone: () => act((n) => resolve(n, 0)) }) : e.type === 'camp' ? /*#__PURE__*/React.createElement(CampResult, { key: e.id, e: e, g: G, onDone: () => act((n) => resolve(n, 0)) }) : e.type === 'post' ? /*#__PURE__*/React.createElement(Post, { key: e.id, e: e, g: G, onClutch: (v) => actQ((n) => clutchApply(n, e.id, v)), onDone: () => act((n) => resolve(n, 0)) }) : e.type === 'draft' ? /*#__PURE__*/React.createElement(Draft, { key: e.id, e: e, onDone: () => {const my = e.data.my;if (my) {const pk = e.data.picks[my - 1],per = e.data.per || 10;setSign({ i: 0, team: pk.team, title: `${Math.ceil(my / per)}라운드 ${(my - 1) % per + 1}순위 신인 계약`, terms: e.data.lg === 'MLB' ? `사이닝 보너스 ${won(e.data.bonus)} · ${e.data.salTxt}` : `계약금 ${won(draftBonus(my))} · 연봉 ${won(3000)}`, noCancel: true });} else act((n) => resolve(n, 0));} }) : e.type === 'number' ? /*#__PURE__*/React.createElement(NumberPick, { key: e.id, e: e, onPick: (no) => act((n) => resolve(n, 0, no)) }) : /*#__PURE__*/React.createElement(EventCard, { key: e.id, e: e, onChoose: (i) => signOr(e, i) });else
   if (g.stage === 'report') body = /*#__PURE__*/React.createElement(Report, { g: G, onNext: () => act(reportNext) });else
   if (g.stage === 'camp') body = /*#__PURE__*/React.createElement(Camp, { key: g.year, g: G, onPick: (k) => act((n) => doCamp(n, k)) });else
   body = /*#__PURE__*/React.createElement(Hub, { g: G, onStart: () => act(startYear), onRetire: () => act(askRetire), onProfile: () => setTab('stat'), onQuit: () => setQuit(true), onShop: () => {setShopMsg('');setTab('shop');window.scrollTo(0, 0);}, onBuy: (ids) => {const n = clone(g);ids.forEach((id) => shopBuy(n, id));setG(n);} });
-  return /*#__PURE__*/React.createElement("div", { className: "min-h-screen has-tabs" }, /*#__PURE__*/React.createElement(Header, { g: G, onProfile: () => setTab('stat'), getSave: () => g, onHome: () => {setSave(g.phase !== 'ended' ? g : null);setG(null);setTab('home');setSign(null);setQuit(false);go('lobby');} }), /*#__PURE__*/React.createElement("div", { style: { display: tab === 'home' ? 'block' : 'none' } }, body), tab === 'rec' && /*#__PURE__*/React.createElement(RecordsView, { g: G, onImported: onImported }), tab === 'stat' && /*#__PURE__*/React.createElement(StatsView, { g: G, onQuit: () => setQuit(true), onLock: () => {const n = clone(g);const lk = n.p.look = n.p.look || {};const px = lk.px = lk.px || {};px.buildLock = !px.buildLock;setG(n);} }), tab === 'shop' && /*#__PURE__*/React.createElement(Shop, { page: true, g: G, msg: shopMsg, onBuy: buy, onHome: () => {setShopMsg('');setTab('home');window.scrollTo(0, 0);} }), /*#__PURE__*/React.createElement(TabBar, { tab: tab, setTab: (t) => {if (t === 'shop') setShopMsg('');setTab(t);} }),
+  return /*#__PURE__*/React.createElement("div", { className: "min-h-screen has-tabs" }, saveErr && !csGet() && /*#__PURE__*/React.createElement("div", { className: "sticky top-0 z-40 bg-[#7a2a22] text-white text-[12px] px-3 py-1.5 text-center" }, '⚠️ 이 브라우저에 저장되지 않고 있어요. ☰ 메뉴 → [이어하기 코드]를 만들어 주세요.'), /*#__PURE__*/React.createElement(Header, { g: G, onProfile: () => setTab('stat'), getSave: () => g, onHome: () => {setSave(g.phase !== 'ended' ? g : null);setG(null);setTab('home');setSign(null);setQuit(false);go('lobby');} }), /*#__PURE__*/React.createElement("div", { style: { display: tab === 'home' ? 'block' : 'none' } }, body), tab === 'rec' && /*#__PURE__*/React.createElement(RecordsView, { g: G, onImported: onImported }), tab === 'stat' && /*#__PURE__*/React.createElement(StatsView, { g: G, onQuit: () => setQuit(true), onLock: () => {const n = clone(g);const lk = n.p.look = n.p.look || {};const px = lk.px = lk.px || {};px.buildLock = !px.buildLock;setG(n);} }), tab === 'shop' && /*#__PURE__*/React.createElement(Shop, { page: true, g: G, msg: shopMsg, onBuy: buy, onHome: () => {setShopMsg('');setTab('home');window.scrollTo(0, 0);} }), /*#__PURE__*/React.createElement(TabBar, { tab: tab, setTab: (t) => {if (t === 'shop') setShopMsg('');setTab(t);} }),
   shopOpen && g.phase !== 'ended' && /*#__PURE__*/React.createElement(Shop, { g: G, msg: shopMsg, onBuy: buy, onClose: () => setShopOpen(false) }),
   sign && /*#__PURE__*/React.createElement(SignPad, { s: sign, name: g.p.name, sig: g.sig, look: lookOf(g), age: g.age, no: sign.team && sign.team === curTeamId(g) ? g.p.no : '', onCancel: () => setSign(null), onDone: (u) => {const i = sign.i;setSign(null);act((n) => {if (u) n.sig = u;resolve(n, i);});} }),
   quit && /*#__PURE__*/React.createElement("div", { className: "fixed inset-0 z-50 bg-black/70 grid place-items-center p-5", onClick: () => setQuit(false) }, /*#__PURE__*/React.createElement("div", { role: "dialog", "aria-modal": "true", className: "card p-5 w-full max-w-sm rise", onClick: (x) => x.stopPropagation() }, /*#__PURE__*/
