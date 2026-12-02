@@ -179,6 +179,8 @@ function ev(who,speaker,title,text,choices,extra){return Object.assign({id:uid()
 // t: 만들 때 투/타(P·H) · pos: 만들 때 보직/포지션 · two: 투타겸업 여부 · nomil: 군 복무 중엔 불가 · fit: 시즌 아웃 부상이면 불가
 const needOf=(n,e,o)=>{if(e)e.need=Object.assign(e.need||{},o);return e};
 function seasonOut(n){const w=n.flags&&n.flags.injWin;return !!(w&&w.year===n.year&&w.a<=3&&w.b>=12)}
+// 포스트시즌 시작 시점(정규시즌 종료 다음 달)에도 재활 중이면 가을야구 엔트리에 들 수 없다 (수술 = 시즌 아웃)
+function psOut(n){const w=n.flags&&n.flags.injWin;return !!(w&&w.year===n.year&&w.b>psM(n))}
 function needOk(n,e){const d=e&&e.need;if(!d)return true;const p=n.p;
  if(d.t&&p.type!==d.t)return false;if(d.pos&&p.pos!==d.pos)return false;if(d.two!==undefined&&!!p.two!==d.two)return false;
  if(d.nomil&&n.phase==='military')return false;if(d.fit&&seasonOut(n))return false;return true}
@@ -1033,7 +1035,7 @@ function univTourneys(n,share){
   return t})}
 // ---- 포스트시즌 엔트리 발표: 1군 출전 비중·능력치·성적으로 포함 여부와 역할(주전/벤치)을 정한다 ----
 // 시즌 내내 2군에 있던 선수는 낮은 확률의 깜짝 발탁만 가능. 주전(선발 출전·선발 등판)은 더 엄격한 기준.
-function psEntry(n,st,share){const yd=n.yd;if(yd&&yd.avail&&yd.avail<1)share=Math.min(1,share/Math.max(.5,yd.avail)); // 부상·군 복귀로 빠진 몫은 2군 강등으로 보지 않는다
+function psEntry(n,st,share){const yd=n.yd;if(psOut(n))return {in:false,how:'inj'};if(yd&&yd.avail&&yd.avail<1)share=Math.min(1,share/Math.max(.5,yd.avail)); // 부상·군 복귀로 빠진 몫은 2군 강등으로 보지 않는다
 const o=dispR(ovr(n.p)),w=st.war||0,P=n.p.type==='P';
  let pin,how;
  if(share>=.5){pin=.97;how='reg'}
@@ -1046,7 +1048,8 @@ const o=dispR(ovr(n.p)),w=st.war||0,P=n.p.type==='P';
  return {in:true,how,role:start?'start':'bench'}}
 function psEntryEv(n,E,lg){const P=n.p.type==='P',T=teamLabel(n),tl=lg==='mlb'?'포스트시즌 26인 로스터 발표':lg==='npb'?'클라이맥스 시리즈 출장 선수 명단 발표':'포스트시즌 엔트리 발표';
  const lo=lg==='mlb'?'마이너리그':lg==='npb'?'니군':lg==='cpbl'?'2군':'퓨처스';
- let t;if(!E.in)t=`${T} 구단이 가을야구에 나설 명단을 발표했다.\n끝까지 화면을 내려 봤지만 내 이름은 없었다.\n\n${lo} 구장 숙소에서 동료들의 가을야구를 TV로 지켜봤다. 내년엔 저 자리에 서고 말겠다.`;
+ let t;if(E.how==='inj')t=`${T} 구단이 가을야구에 나설 명단을 발표했다.\n재활 중인 내 이름은 명단에 없었다.\n\n재활실에서 동료들의 가을야구를 TV로 지켜봤다. 몸부터 완전히 만들어 돌아가겠다.`;
+ else if(!E.in)t=`${T} 구단이 가을야구에 나설 명단을 발표했다.\n끝까지 화면을 내려 봤지만 내 이름은 없었다.\n\n${lo} 구장 숙소에서 동료들의 가을야구를 TV로 지켜봤다. 내년엔 저 자리에 서고 말겠다.`;
  else{const lead=E.how==='fut'?`예상 밖의 이름이 명단에 있었다. 시즌 내내 ${lo}에 있던 내 이름이었다.\n코치가 어깨를 두드렸다. "2군에서 보여 준 거, 다 보고 있었다."`:E.how==='sept'?`9월 ${lg==='mlb'?'로스터 확장으로':'확대 엔트리로'} 올라온 뒤 마지막 한 자리를 잡았다. 막차로 명단에 이름을 올렸다.`:`명단 발표. 내 이름이 당연하다는 듯 들어 있었다.`;
   const role=E.role==='start'?(P?(n.p.pos==='SP'?'선발 로테이션에 포함됐다.':'필승조로 경기 후반을 맡는다.'):'주전 라인업의 한 자리를 맡는다.'):(P?'불펜에서 대기하며 기회를 기다린다.':'벤치에서 대타·대수비로 기회를 기다린다.');
   t=`${lead}\n\n${role}`}
@@ -1062,7 +1065,7 @@ function kboSeason(n,st,share){
  yd.standings=makeStandings(n,rank);
  const EM=(yd.sched&&yd.sched.end)||9;
  const en=rank<=5?psEntry(n,st,share):null;yd.psRole=en&&en.in?en.role:null;if(en)n.queue.push(psEntryEv(n,en,'kbo'));
- if(rank<=5&&!en.in)yd.notes.push(`${EM}월 · 팀은 정규시즌 ${rank}위로 가을야구 진출 · 나는 포스트시즌 엔트리에서 제외됐다`);
+ if(rank<=5&&!en.in)yd.notes.push(`${EM}월 · 팀은 정규시즌 ${rank}위로 가을야구 진출 · ${en.how==='inj'?'나는 부상 재활로 포스트시즌에 나서지 못했다':'나는 포스트시즌 엔트리에서 제외됐다'}`);
  else if(rank<=5){yd.notes.push(`${EM}월 · 정규시즌 ${rank}위, 가을야구 진출${en.how==='fut'?' · 포스트시즌 엔트리 깜짝 발탁':en.how==='sept'?' · 포스트시즌 엔트리 막차 합류':''}`);const ps=simPostseason(n,st,rank);ps.done='시즌 시상식으로';yd.post=ps;n.queue.push({id:uid(),type:'post',who:'news',speaker:'KBO 포스트시즌',title:`${n.year} 포스트시즌`,data:ps,choices:[{label:'확인'}]});if(ps.champ)n.queue.push(interviewEvent(n,'champ'))}
  else yd.notes.push(`${EM}월 · 정규시즌 ${rank}위, 가을야구 실패`);
  intlYear(n,st,true);
@@ -1084,7 +1087,7 @@ function mlbSeason(n,st,share){
  intlYear(n,st,false);intlYear(n,st,true);
  const SB={contend:.2,mid:0,rebuild:-.15}[n.mlb.str]||0;if(chance(.3+w*.03+SB)){const q=.2+w*.012+SB*.4,seed=chance(clamp(.2+w*.04+SB,.05,.6))?ri(1,2):ri(3,6),start=seed<=2?1:0;let plan;
   if(chance(Math.min(.92,q*2))){const c=chance(.4);plan={seed,start,clutch:c,exit:c?-1:chance(.5)?-1:3}}else plan={seed,start,exit:ri(start,2)};
-  const en=psEntry(n,st,share);yd.psRole=en.in?en.role:null;n.queue.push(psEntryEv(n,en,'mlb'));if(!en.in)yd.notes.push('10월 · 팀은 포스트시즌에 진출했지만 나는 로스터에서 제외됐다');
+  const en=psEntry(n,st,share);yd.psRole=en.in?en.role:null;n.queue.push(psEntryEv(n,en,'mlb'));if(!en.in)yd.notes.push(en.how==='inj'?'10월 · 팀은 포스트시즌에 진출했지만 나는 부상 재활로 결장했다':'10월 · 팀은 포스트시즌에 진출했지만 나는 로스터에서 제외됐다');
   else{const ps=lgPostseason(n,st,'mlb',plan);n.queue.push(lgPostEvent(n,ps))}}else yd.notes.push('10월 · 포스트시즌 진출 실패');
  if(p.type==='P'&&p.pos==='SP'&&w>=6.3+rnd(-.5,.5))A('사이영상','cy');
  if(p.type==='H'&&w>=4.6+rnd(-.5,.5))A('실버슬러거','ss');
@@ -2205,7 +2208,7 @@ function npbSeason(n,st,share){
  const pen=chance(clamp(.1+w*.03,.05,.45));if(pen){A(`${T.lg}리그 우승`,'npbpen');yd.notes.push(`9월 · ${T.lg}리그 정규시즌 우승!`);n.npb.big=n.year}
  if(pen||chance(.35+w*.02)){const seed=pen?1:ri(2,3),start=pen?1:0;let plan;
   if(chance(pen?.6:.35)){const c=chance(.4);plan={seed,start,clutch:c,exit:c?-1:chance(.5)?-1:2}}else plan={seed,start,exit:ri(start,1)};
-  const en=psEntry(n,st,share);yd.psRole=en.in?en.role:null;n.queue.push(psEntryEv(n,en,'npb'));if(!en.in)yd.notes.push('10월 · 팀은 클라이맥스 시리즈에 진출했지만 나는 엔트리에서 제외됐다');
+  const en=psEntry(n,st,share);yd.psRole=en.in?en.role:null;n.queue.push(psEntryEv(n,en,'npb'));if(!en.in)yd.notes.push(en.how==='inj'?'10월 · 팀은 클라이맥스 시리즈에 진출했지만 나는 부상 재활로 결장했다':'10월 · 팀은 클라이맥스 시리즈에 진출했지만 나는 엔트리에서 제외됐다');
   else{const ps=lgPostseason(n,st,'npb',plan);n.queue.push(lgPostEvent(n,ps))}}
  else yd.notes.push('10월 · 클라이맥스 시리즈 진출 실패');
  const L=[];
@@ -2966,7 +2969,7 @@ function cpblSeason(n,st,share){const yd=n.yd,p=n.p,o=ovr(p),w=st.war,A=(nm,k)=>
  intlYear(n,st,false);intlYear(n,st,true);
  const pen=chance(clamp(.18+w*.03,.08,.55));if(pen){const h=chance(.5)?'상반기':'하반기';A(`CPBL ${h} 우승`,'cpen');yd.notes.push(`${h==='상반기'?'6월':'9월'} · ${h} 리그 우승! 대만시리즈 직행`)}
  if(pen||chance(.3+w*.02)){const plan=pen?{seed:1,start:1,exit:chance(.55)?-1:1}:{seed:2,start:0,exit:chance(.3)?-1:ri(0,1)};
-  const en=psEntry(n,st,share);yd.psRole=en.in?en.role:null;n.queue.push(psEntryEv(n,en,'cpbl'));if(!en.in)yd.notes.push('10월 · 팀은 포스트시즌에 진출했지만 나는 엔트리에서 제외됐다');
+  const en=psEntry(n,st,share);yd.psRole=en.in?en.role:null;n.queue.push(psEntryEv(n,en,'cpbl'));if(!en.in)yd.notes.push(en.how==='inj'?'10월 · 팀은 포스트시즌에 진출했지만 나는 부상 재활로 결장했다':'10월 · 팀은 포스트시즌에 진출했지만 나는 엔트리에서 제외됐다');
   else{const ps=lgPostseason(n,st,'cpbl',plan);n.queue.push(lgPostEvent(n,ps))}}
  else yd.notes.push('10월 · 포스트시즌 진출 실패');
  const L=[];
@@ -3215,7 +3218,7 @@ function sdFullArms(pose, hold) {
 function SdFullFigure({ look, tm, age, pose, mood, medal, hold, showHands = true, cap = true, award, lefty }) {const P = pxLook(look),S = PX_SKIN[P.skin] || PX_SKIN[1],sk = S[0],c = tm.c1,k = (SD_HW[P.build] || 41) / 41,X = (x) => 100 + (x - 100) * k,Xl = (x) => 100 + (x - 100) * Math.sqrt(k);
   const W = { stroke: SD_INK, strokeWidth: 2.8, strokeLinejoin: 'round', strokeLinecap: 'round' },PANTS = '#eef0f3',hands = sdFullArms(pose, hold),nm = tm.name || '';
   const arm = (s, h, i) => {const sx = X(100 + s * 44),d = `M${sx} 150 Q${sx + s * 8} ${Math.max(h[1] - 4, 162)} ${h[0]} ${h[1]}`;return /*#__PURE__*/React.createElement("g", { key: 'a' + i }, /*#__PURE__*/React.createElement("path", { d: d, fill: "none", stroke: SD_INK, strokeWidth: "18", strokeLinecap: "round" }), /*#__PURE__*/React.createElement("path", { d: d, fill: "none", stroke: sk, strokeWidth: "12.4", strokeLinecap: "round" }));};
-  const front = pose === 'trophy' || pose === 'glove'; // 상을 들 때: 팔이 소매 끝에서 몸 옆으로 내려와 팔꿈치를 굽혀 가슴 앞에서 잡는다
+  const front = pose === 'trophy' || pose === 'glove' || pose === 'hold' && !!hold && Math.abs(hold[0][0] - 100) < 30; // 꽃다발처럼 몸 앞 가운데서 들 때도 같은 팔 · 상을 들 때: 팔이 소매 끝에서 몸 옆으로 내려와 팔꿈치를 굽혀 가슴 앞에서 잡는다
   const armF = (s, h, i) => {const sx = X(100 + s * 38),ex = X(100 + s * 43),d = `M${sx} 150 Q${ex} 160 ${ex} 168 Q${ex} 176 ${h[0]} ${h[1]}`;return /*#__PURE__*/React.createElement("g", { key: 'f' + i }, /*#__PURE__*/React.createElement("path", { d: d, fill: "none", stroke: SD_INK, strokeWidth: "18", strokeLinecap: "round", strokeLinejoin: "round" }), /*#__PURE__*/React.createElement("path", { d: d, fill: "none", stroke: sk, strokeWidth: "12.4", strokeLinecap: "round", strokeLinejoin: "round" }));};
   const sleeve = (s) => {const x = (v) => X(100 + s * (v - 100));return /*#__PURE__*/React.createElement("g", { key: 's' + s }, /*#__PURE__*/React.createElement("path", _extends({ d: `M${x(86)} 123 C${x(72)} 125 ${x(62)} 130 ${x(58)} 138 L${x(48)} 158 Q${x(58)} 164 ${x(70)} 162 L${x(72)} 146 Z`, fill: c }, W)), /*#__PURE__*/React.createElement("path", { d: `M${x(49.5)} 155 Q${x(59)} 160.5 ${x(69.5)} 158.5`, fill: "none", stroke: tm.c2 || '#fff', strokeWidth: "2.2" }));};
   return /*#__PURE__*/React.createElement("g", { transform: "translate(0 -6)" }, /*#__PURE__*/
@@ -3275,7 +3278,7 @@ function PixelScene({ look, tid, c1, c2, age = 26, pose, medal, width = 300, k, 
   React.createElement("div", { className: "pxshine absolute inset-0 pointer-events-none rounded-2xl", "aria-hidden": "true" }));}
 // 전신 기념사진: 두 손으로 물건(item)을 들고 서 있다 (grip: 손 위치 = 물건 폭·높이 비율)
 function AvatarStand({ look, tid, c1, c2, age = 22, height = 260, item = null, itemW = 96, itemTop, itemH = .95, grip = [.42, .3], no }) {const w = height * 200 / 280,sc = w / 200,tm = pxTeam(tid, c1, c2);
-  const iw = itemW / sc,ih = iw * itemH,iy = 166,hold = item ? [[100 - iw * grip[0], iy + ih * grip[1]], [100 + iw * grip[0], iy + ih * grip[1]]] : null;
+  const iw = itemW / sc,ih = iw * itemH,iy = itemTop != null ? itemTop : 166,hold = item ? [[100 - iw * grip[0], iy + ih * grip[1]], [100 + iw * grip[0], iy + ih * grip[1]]] : null;
   return /*#__PURE__*/React.createElement("div", { className: "relative mx-auto", style: { width: w, height } }, /*#__PURE__*/
   React.createElement("svg", { viewBox: "0 0 200 280", width: w, height: height, "aria-hidden": "true", style: { display: 'block' } }, /*#__PURE__*/React.createElement(SdFigure, { look: look, tm: tm, age: age, pose: item ? 'hold' : 'bust', mood: "grin", no: item ? null : no, hold: hold, showHands: !item })),
   item && /*#__PURE__*/React.createElement("div", { className: "absolute left-1/2 -translate-x-1/2", style: { top: `${iy / 280 * 100}%`, width: itemW } }, item),
@@ -3757,7 +3760,7 @@ function ShopPick({ g, onShop, onBuy }) {const S = g.shop || { cash: 0, own: {},
   const ok = (it) => !(it.once === 'perm' && S.own[it.id]) && !(it.once === 'season' && sea.ids.includes(it.id)) && S.cash >= it.price;
   const need = (it) => {const r = it.r && it.r[P];if (!r) return 0;return Object.keys(r).reduce((t, k) => t + Math.max(0, 90 - (g.p.r[k] || 90)), 0);};
   const picks = left > 0 ? SHOP.filter(ok).filter((it) => it.r).sort((a, b) => need(b) - need(a) || a.price - b.price).slice(0, 3) : [];
-  return /*#__PURE__*/React.createElement("section", { className: "card p-4 mt-4" }, /*#__PURE__*/React.createElement("div", { className: "flex items-center justify-between" }, /*#__PURE__*/React.createElement("h3", { className: "font-bold text-[16px]" }, "\uD83D\uDED2 \uC2A4\uD1A0\uBE0C\uB9AC\uADF8 \uC0C1\uC810"), /*#__PURE__*/React.createElement("span", { className: "text-[13px] text-gold font-num" }, "\uBCF4\uC720 \uC790\uC0B0 ", moneyTxt(S.cash))),
+  return /*#__PURE__*/React.createElement("section", { className: "card p-4 mt-4", "data-shop-pick": "1" }, /*#__PURE__*/React.createElement("div", { className: "flex items-center justify-between" }, /*#__PURE__*/React.createElement("h3", { className: "font-bold text-[16px]" }, "\uD83D\uDED2 \uC2A4\uD1A0\uBE0C\uB9AC\uADF8 \uC0C1\uC810"), /*#__PURE__*/React.createElement("span", { className: "text-[13px] text-gold font-num" }, "\uBCF4\uC720 \uC790\uC0B0 ", moneyTxt(S.cash))),
   picks.length > 0 ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", { className: "text-[12px] text-mute mt-1" }, "\uC774\uBC88 \uACA8\uC6B8 \uCD94\uCC9C"), /*#__PURE__*/React.createElement("div", { className: "mt-1.5 space-y-1.5" }, picks.map((it) => /*#__PURE__*/React.createElement("div", { key: it.id, className: "rounded-xl bg-black/25 px-3 py-2 flex items-center justify-between gap-2" }, /*#__PURE__*/React.createElement("div", { className: "min-w-0" }, /*#__PURE__*/React.createElement("div", { className: "text-[14px] font-bold truncate" }, it.name), /*#__PURE__*/React.createElement("div", { className: "text-[12px] text-[#c9d6cc]" }, shopFx(it, P))), /*#__PURE__*/React.createElement("span", { className: "shrink-0 flex flex-col items-end gap-1" }, /*#__PURE__*/React.createElement("span", { className: "text-[12px] text-gold font-num" }, moneyTxt(it.price)), onBuy && /*#__PURE__*/React.createElement("button", { onClick: () => onBuy([it.id]), className: "h-8 px-3 rounded-lg font-bold text-[13px] text-white", style: { background: '#1f5c3d' } }, "\uBC14\uB85C \uAD6C\uB9E4")))))) : /*#__PURE__*/
   React.createElement("p", { className: "text-[13px] text-mute mt-1" }, left <= 0 ? '이번 겨울 구매 횟수를 모두 썼다.' : '지금 자산으로 살 수 있는 추천 물품이 없다.'), /*#__PURE__*/
   React.createElement("button", { onClick: onShop, className: "w-full h-11 mt-3 rounded-xl font-bold text-[15px] text-white", style: { background: '#1f5c3d' } }, "\uC0C1\uC810 \uAC00\uAE30"));}
@@ -3800,8 +3803,19 @@ const SEASON_TXT_L = {
   CPBL: { hs: () => '흑표기 · 옥산배 · 3학년 시즌 후 CPBL 드래프트', univ: () => '대학 리그 · 전국 대학야구선수권 · 4학년 후 CPBL 드래프트',
     cpbl: (g) => g.farm ? `CPBL 2군 시즌 · 1군 승격 기준 OVR ${LC('CPBL').farm.min}` : '120경기 · 상·하반기 우승 경쟁 · 대만시리즈 도전' } };
 const SEASON_TXT = { hs: '4대 메이저 대회: 황금사자기 · 청룡기 · 대통령배 · 봉황대기', univ: '대학리그와 전국대회에서 스카우트의 눈도장을 받자', indie: '독립리그에서 프로의 문을 두드린다', kbo: '정규시즌 144경기 · 7월 올스타 · 12월 시상식', mlb: '162경기 · 월드시리즈와 빅리그 시상식 도전', npb: '143경기 · 외국인 1군 엔트리 4명 경쟁 · 재팬시리즈 도전', military: '병역 의무를 수행하는 해' };
+// 다음 시즌 준비 화면: 맨 아래까지 스크롤해야 시즌 시작 버튼이 눌린다 (20261202j, 상점을 지나치지 않게)
+// 스크롤할 내용이 없을 만큼 화면이 길면 바로 눌림. 한 번 열린 해에는 상점을 다녀와도 다시 잠기지 않는다.
+let HUB_SEEN = '';
+function useShopGate(g, on) {const key = g.year + '|' + g.phase;const [ok, setOk] = useState(!on || HUB_SEEN === key);
+  useEffect(() => {if (ok) {HUB_SEEN = key;return;}
+    const chk = () => {const end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
+      if (end) {HUB_SEEN = key;setOk(true);}};
+    const t = setTimeout(chk, 250);window.addEventListener('scroll', chk, { passive: true });window.addEventListener('resize', chk);
+    return () => {clearTimeout(t);window.removeEventListener('scroll', chk);window.removeEventListener('resize', chk);};}, [ok, key]);
+  return ok;}
 function Hub({ g, onStart, onRetire, onProfile, onQuit, onShop, onBuy }) {
   const fw = g.flags.farewell === g.year,canRetire = isPro(g.phase) && g.age >= 33 && !fw,MM = isM(g);
+  const shopOn = !!((isPro(g.phase) || g.phase === 'military' || g.shop && g.shop.cash > 0) && onShop),seen = useShopGate(g, shopOn);
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Main, null, /*#__PURE__*/
   React.createElement(BaseballCard, { g: g, onClick: onProfile }),
   fw && /*#__PURE__*/React.createElement("section", { className: "card p-4 mt-4 award-glow" }, /*#__PURE__*/React.createElement("h3", { className: "font-head text-[22px] text-gold" }, "\uC740\uD1F4 \uD22C\uC5B4 \uC2DC\uC98C"), /*#__PURE__*/React.createElement("p", { className: "text-[15px] mt-1" }, "\uC62C \uC2DC\uC98C\uC774 \uD604\uC5ED \uB9C8\uC9C0\uB9C9 \uD574\uB2E4.", '\n', "\uAD6C\uB2E8\uC774 \uB9AC\uADF8 \uBAA8\uB4E0 \uAD6C\uC7A5\uC5D0\uC11C \uC740\uD1F4 \uD22C\uC5B4\uB97C \uC900\uBE44\uD588\uB2E4.")), /*#__PURE__*/
@@ -3817,7 +3831,7 @@ function Hub({ g, onStart, onRetire, onProfile, onQuit, onShop, onBuy }) {
   React.createElement("section", { className: "card p-4 mt-4" }, /*#__PURE__*/React.createElement("h3", { className: "font-bold" }, "\uCD5C\uADFC \uC18C\uC2DD"), /*#__PURE__*/React.createElement("ul", { className: "mt-2 space-y-1.5 text-[15px]" }, g.news.slice(0, 6).map((t, i) => /*#__PURE__*/React.createElement("li", { key: i, className: "flex gap-2" }, /*#__PURE__*/React.createElement("span", { className: "font-num text-mute shrink-0" }, t.slice(0, 4)), /*#__PURE__*/React.createElement("span", null, t.slice(5)))))), /*#__PURE__*/
   React.createElement("button", { onClick: onQuit, className: "w-full h-11 mt-4 text-[14px] text-mute underline underline-offset-4" }, "\uC9C0\uAE08 \uC740\uD1F4\uD558\uACE0 \uC0C8\uB85C \uC2DC\uC791\uD558\uAE30")
   ), /*#__PURE__*/
-  React.createElement(BottomBar, null, canRetire && /*#__PURE__*/React.createElement("button", { className: "btn btn-g", onClick: onRetire }, "\uC740\uD1F4 \uC120\uC5B8"), /*#__PURE__*/React.createElement("button", { className: "btn btn-p", onClick: onStart }, g.year, " \uC2DC\uC98C \uC2DC\uC791")));}
+  React.createElement(BottomBar, null, canRetire && /*#__PURE__*/React.createElement("button", { className: "btn btn-g", onClick: onRetire }, "\uC740\uD1F4 \uC120\uC5B8"), /*#__PURE__*/React.createElement("button", { className: "btn btn-p", disabled: !seen, onClick: () => {if (seen) onStart();} }, g.year, " \uC2DC\uC98C \uC2DC\uC791")));}
 
 // ---------- 이벤트 ----------
 function EventCard({ e, onChoose }) {
@@ -4026,6 +4040,12 @@ function castLog(gm, half, name) {const out = [],B = gm.box,h0 = gm.half,FH = FH
     const pi = B && B.kind === 'P' && B.inns.find((x) => x.h === h && !x.pre);if (pi) out.push({ h, t: `${name} · ${pi.R ? `${pi.R}실점` : '무실점'} · ${pi.K}K`, k: 'me' });}
   if (gm.pend && half >= h0 - 1) out.push({ h: h0, t: `⚡ 승부처 · ${gm.sit}`, k: 'gold' });
   return out;}
+// 승부처: 풀스윙·컨택 같은 선택을 중계(야구장) 화면 위에 겹쳐 띄운다. 플레이가 끝나면 오버레이가 저절로 사라지고 야구장 중계가 이어진다
+function CastStack({ children, over }) {const ref = useRef(null),on = !!over;
+  useEffect(() => {if (on && ref.current && ref.current.scrollIntoView) ref.current.scrollIntoView({ behavior: 'smooth', block: 'end' });}, [on]);
+  return /*#__PURE__*/React.createElement("div", { ref: ref, className: "mt-2 rounded-xl overflow-hidden border border-line grid", style: { scrollMarginBottom: 150 } }, /*#__PURE__*/
+  React.createElement("div", { style: { gridArea: '1 / 1' } }, children),
+  on && /*#__PURE__*/React.createElement("div", { className: "keep-dark cast-ovl rise", style: { gridArea: '1 / 1', alignSelf: 'end', position: 'relative', zIndex: 2, padding: '48px 10px 10px', background: 'linear-gradient(180deg,rgba(8,16,12,0),rgba(8,16,12,.86) 48px,rgba(8,16,12,.94))' } },  /*#__PURE__*/React.createElement("style", null, 'html[data-theme=light] .cast-ovl .choice{background:#16271e;border-color:#2c4a38;color:#eef3ea}'), over));}
 function LiveCast({ gm, half, team, opp, title, venue, name, men, mo, onClutch, onSkip }) {const box = useRef(null),pend = !!gm.pend,h0 = gm.half || 18,FH = FHOf(gm);
   const atC = half >= h0 - 1 && half < h0,ev = half >= 1 && !atC ? castEvent(gm, half) : null,sc = ev ? halfRuns(gm, half).r : 0;
   const count = atC ? { b: 2, s: 2, o: gm.outs || 0, bases: BASES_OF(gm.rt) } : { b: 0, s: 0, o: half > 0 && half < FH ? 2 : 0, bases: [] };
@@ -4055,9 +4075,9 @@ function ClutchCard({ e, g, onClutch, onDone }) {const d = e.data,gm = d.g,team 
   half === 0 && !done && /*#__PURE__*/React.createElement("p", { className: "text-[14px] whitespace-pre-line mb-2" }, e.text.split('\n')[0]), /*#__PURE__*/
   React.createElement("div", { className: "flex items-center justify-between px-1 mb-1.5 text-[14px]" }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, nm, " 7\uCC28\uC804")), /*#__PURE__*/React.createElement("span", { className: "flex items-center gap-2" }, /*#__PURE__*/React.createElement("span", { className: "text-mute" }, e.speaker, " \xB7 ", half === 0 ? '플레이볼 직전' : half >= FH ? '경기 종료' : `${inning}회${hv % 2 ? '초' : '말'}`), half < FH && !atC && /*#__PURE__*/React.createElement("button", { onClick: () => setHalf(done ? FH : h0 - 1), className: "h-8 px-3 rounded-full bg-chalk text-board text-[12px] font-bold" }, "\uC2A4\uD0B5 \u226B"))), /*#__PURE__*/
   React.createElement(LineScore, { gm: gm, half: atC ? h0 - 1 : half, team: team, opp: opp, live: half > 0 && half < FH }), /*#__PURE__*/
-  React.createElement("div", { className: "mt-2 rounded-xl overflow-hidden border border-line" }, /*#__PURE__*/React.createElement(Field, { k: `c-${half}-${done ? 1 : 0}`, ev: half >= 1 && half < FH && !atC ? castEvent(gm, half) : null, bases: atC ? BASES_OF(gm.rt) : [], score: half > 0 && half < FH && !atC ? halfRuns(gm, half).r : 0, dc: (() => {const hh = atC ? h0 : Math.max(1, Math.min(half, FH));return (isHome(gm) ? hh % 2 === 1 : hh % 2 === 0) ? team : opp;})() })), /*#__PURE__*/
+  React.createElement(CastStack, { over: atC ? /*#__PURE__*/React.createElement(ClutchPlay, { gm: gm, men: g.p.r.clutch, mo: g.morale, onResult: onClutch }) : null }, /*#__PURE__*/React.createElement(Field, { k: `c-${half}-${done ? 1 : 0}`, ev: half >= 1 && half < FH && !atC ? castEvent(gm, half) : null, bases: atC ? BASES_OF(gm.rt) : [], score: half > 0 && half < FH && !atC ? halfRuns(gm, half).r : 0, dc: (() => {const hh = atC ? h0 : Math.max(1, Math.min(half, FH));return (isHome(gm) ? hh % 2 === 1 : hh % 2 === 0) ? team : opp;})() })), /*#__PURE__*/
   React.createElement("div", { key: half, className: "min-h-[56px] mt-1.5 text-center" },
-  atC ? /*#__PURE__*/React.createElement(ClutchPlay, { gm: gm, men: g.p.r.clutch, mo: g.morale, onResult: onClutch }) : fin ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", { className: "text-[15px] font-bold pop" }, gm.line), /*#__PURE__*/React.createElement("div", { className: "font-head text-[28px] pop mt-1", style: { color: gm.win ? '#e9c25b' : '#ff7a6e', animationDelay: '.3s' } }, gm.win ? `${nm} 우승!` : '준우승…')) : /*#__PURE__*/React.createElement(React.Fragment, null,
+  atC ? null : fin ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", { className: "text-[15px] font-bold pop" }, gm.line), /*#__PURE__*/React.createElement("div", { className: "font-head text-[28px] pop mt-1", style: { color: gm.win ? '#e9c25b' : '#ff7a6e', animationDelay: '.3s' } }, gm.win ? `${nm} 우승!` : '준우승…')) : /*#__PURE__*/React.createElement(React.Fragment, null,
   rm && /*#__PURE__*/React.createElement("div", { className: `text-[16px] font-bold pop ${rm.side === 'my' ? 'text-[#7fd18a]' : 'text-[#ff9a8f]'}` }, rm.side === 'my' ? '▲ ' : '▼ ', rm.t),
   msg && /*#__PURE__*/React.createElement("div", { className: "font-head text-[24px] pop", style: { color: msg.startsWith('역전당') || msg === '리드를 내줬다…' ? '#ff7a6e' : '#e9c25b', animationDelay: '.25s' } }, msg),
   !rm && !msg && half > 0 && /*#__PURE__*/React.createElement("div", { className: "text-[14px] text-mute" }, halfRuns(gm, half).side === 'my' ? '우리 공격, 무득점' : '상대 공격, 실점 없이 막아냈다')))
@@ -4112,9 +4132,9 @@ function Post({ e, onDone, g, onClutch }) {
   cur && !cast && !false && /*#__PURE__*/React.createElement("div", { className: "px-3 py-3 border-y border-line bg-black/30" }, /*#__PURE__*/
   React.createElement("div", { className: "flex items-center justify-between px-1 mb-1.5 text-[14px]" }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, gLab(e, rounds, cur.ri, cur.gi))), /*#__PURE__*/React.createElement("span", { className: "text-mute" }, venueOf(e, rounds[cur.ri], cg), " \xB7 ", half === 0 ? '플레이볼 직전' : half >= FH ? '경기 종료' : `${inning}회${hv % 2 ? '초' : '말'}`)), /*#__PURE__*/
   React.createElement(LineScore, { gm: cg, half: half, team: team, opp: TEAM[rounds[cur.ri].opp], live: half > 0 && half < FH }), /*#__PURE__*/
-  React.createElement("div", { className: "mt-2 rounded-xl overflow-hidden border border-line" }, /*#__PURE__*/React.createElement(Field, { k: `${idx}-${half}`, ev: half >= 1 && half < FH && !(cg.pend && half >= (cg.half || 18) - 1) ? castEvent(cg, half) : null, bases: cg.pend && half >= (cg.half || 18) - 1 ? BASES_OF(cg.rt) : [], score: half > 0 && half < FH ? halfRuns(cg, half).r : 0, dc: (() => {const hh = Math.max(1, Math.min(half, FH));return (isHome(cg) ? hh % 2 === 1 : hh % 2 === 0) ? team : TEAM[rounds[cur.ri].opp];})() })), /*#__PURE__*/
+  React.createElement(CastStack, { over: cg.pend && half >= (cg.half || 18) - 1 ? /*#__PURE__*/React.createElement(ClutchPlay, { gm: cg, men: g.p.r.clutch, mo: g.morale, onResult: (v) => onClutch && onClutch(v) }) : null }, /*#__PURE__*/React.createElement(Field, { k: `${idx}-${half}`, ev: half >= 1 && half < FH && !(cg.pend && half >= (cg.half || 18) - 1) ? castEvent(cg, half) : null, bases: cg.pend && half >= (cg.half || 18) - 1 ? BASES_OF(cg.rt) : [], score: half > 0 && half < FH ? halfRuns(cg, half).r : 0, dc: (() => {const hh = Math.max(1, Math.min(half, FH));return (isHome(cg) ? hh % 2 === 1 : hh % 2 === 0) ? team : TEAM[rounds[cur.ri].opp];})() })), /*#__PURE__*/
   React.createElement("div", { key: `${idx}-${half}`, className: "min-h-[56px] mt-1.5 text-center" },
-  cg.pend && half >= (cg.half || 18) - 1 ? /*#__PURE__*/React.createElement(ClutchPlay, { gm: cg, men: g.p.r.clutch, mo: g.morale, onResult: (v) => onClutch && onClutch(v) }) : half >= FH ? /*#__PURE__*/React.createElement(React.Fragment, null, cg.clutch && /*#__PURE__*/React.createElement("p", { className: "text-[15px] font-bold pop mb-1" }, cg.clutch.txt), /*#__PURE__*/React.createElement("div", { className: "font-head text-[26px] pop", style: { color: cg.win ? '#e9c25b' : '#ff7a6e', animationDelay: cg.clutch ? '.35s' : '0s' } }, cg.win ? cg.clutch && cg.clutch.walk ? '끝내기! 경기 종료, 승리!' : '경기 종료, 승리!' : cg.clutch && !cg.home && !cg.win && (cg.endH || 18) % 2 === 0 ? '끝내기 패배…' : '경기 종료, 패배')) : /*#__PURE__*/React.createElement(React.Fragment, null,
+  cg.pend && half >= (cg.half || 18) - 1 ? null : half >= FH ? /*#__PURE__*/React.createElement(React.Fragment, null, cg.clutch && /*#__PURE__*/React.createElement("p", { className: "text-[15px] font-bold pop mb-1" }, cg.clutch.txt), /*#__PURE__*/React.createElement("div", { className: "font-head text-[26px] pop", style: { color: cg.win ? '#e9c25b' : '#ff7a6e', animationDelay: cg.clutch ? '.35s' : '0s' } }, cg.win ? cg.clutch && cg.clutch.walk ? '끝내기! 경기 종료, 승리!' : '경기 종료, 승리!' : cg.clutch && !cg.home && !cg.win && (cg.endH || 18) % 2 === 0 ? '끝내기 패배…' : '경기 종료, 패배')) : /*#__PURE__*/React.createElement(React.Fragment, null,
   rm && /*#__PURE__*/React.createElement("div", { className: `text-[16px] font-bold pop ${rm.side === 'my' ? 'text-[#7fd18a]' : 'text-[#ff9a8f]'}` }, rm.side === 'my' ? '▲ ' : '▼ ', rm.t),
   msg && /*#__PURE__*/React.createElement("div", { className: "font-head text-[24px] pop", style: { color: msg.startsWith('역전당') || msg === '리드를 내줬다…' ? '#ff7a6e' : '#e9c25b', animationDelay: '.25s' } }, msg),
   !rm && !msg && half > 0 && /*#__PURE__*/React.createElement("div", { className: "text-[14px] text-mute" }, halfRuns(cg, half).side === 'my' ? '우리 공격, 무득점' : '상대 공격, 실점 없이 막아냈다')))
@@ -4317,14 +4337,22 @@ function AwardTrophy({ k, label, lefty }) {const t = TRO_KIND(k);
 function AwardShot({ e, g, onDone }) {
   const d = e.data,p = g.p,c = colorsOf(g),glove = d.k === 'gg' || d.k === 'mlbgg',s = d.stats;
   const line = s ? p.type === 'H' ? (() => {const r = rates(s);return `타율 ${f3(r.avg)} · ${s.HR}홈런 · ${s.RBI}타점 · ${s.SB}도루 · OPS ${f3(r.ops)}`;})() : `${s.W}승 ${s.L}패 ${s.SV ? `${s.SV}세이브 · ` : ''}${s.HLD ? `${s.HLD}홀드 · ` : ''}ERA ${eraStr(s)} · ${s.SO}탈삼진` : '';
+  // 휴대폰 한 화면에 단독샷 + 수상명 + 수상자 이름이 모두 보이도록, 남는 높이에 맞춰 장면 크기를 줄인다
+  const card = useRef(null),below = useRef(null),[sw, setSw] = useState(300);
+  React.useLayoutEffect(() => {const fit = () => {const el = card.current,b = below.current;if (!el || !b) return;let bot = window.innerHeight;
+      document.querySelectorAll('.bbar,.tabbar').forEach((x) => {const r = x.getBoundingClientRect();if (r.height) bot = Math.min(bot, r.top + (x.classList.contains('bbar') ? 16 : 0));});
+      const avail = bot - (el.getBoundingClientRect().top + window.scrollY) - b.offsetHeight - 20 - 6;setSw(clamp(Math.floor(avail / 1.25), 120, 300));};
+    fit();window.addEventListener('resize', fit);const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;if (ro && below.current) ro.observe(below.current);
+    return () => {window.removeEventListener('resize', fit);if (ro) ro.disconnect();};}, []);
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", { className: "spot fixed inset-0 z-[15] pointer-events-none" }), /*#__PURE__*/React.createElement(Main, null, /*#__PURE__*/
-  React.createElement("div", { className: "relative z-[16] text-center pt-6" }, /*#__PURE__*/
-  React.createElement("div", { className: "text-[14px] text-mute rise" }, d.year, " \uC2DC\uC0C1\uC2DD \xB7 ", e.speaker), /*#__PURE__*/
-  React.createElement("div", { className: "keep-dark relative mx-auto mt-3 max-w-[340px] rounded-3xl overflow-hidden pt-4 pb-3" }, /*#__PURE__*/React.createElement("div", { className: "awardwall", "aria-hidden": "true" }), /*#__PURE__*/React.createElement("div", { className: "awardbeam", "aria-hidden": "true" }), /*#__PURE__*/
-  React.createElement("div", { className: "trophy relative" }, /*#__PURE__*/React.createElement(PixelScene, { look: lookOf(g), tid: curTeamId(g), c1: c.c1, c2: c.c2, age: g.age, pose: TRO_KIND(d.k) === 'glove' ? 'glove' : 'trophy', k: d.k, lefty: p.throws === 'L', width: 300 }))), /*#__PURE__*/
-  React.createElement("h1", { className: "font-head text-[36px] leading-tight mt-4 text-gold awardname" }, d.name), /*#__PURE__*/
-  React.createElement("div", { className: "keep-dark mt-4 inline-flex items-center gap-3 rounded-2xl px-4 py-3 border border-line rise", style: { background: `linear-gradient(135deg,${c.c1},#10201a 75%)`, animationDelay: '.9s' } }, /*#__PURE__*/
-  React.createElement("span", { className: "font-num text-[40px] leading-none" }, "#", p.no), /*#__PURE__*/React.createElement("div", { className: "text-left" }, /*#__PURE__*/React.createElement("div", { className: "font-head text-[24px] leading-tight" }, p.name), /*#__PURE__*/React.createElement("div", { className: "text-[13px] opacity-85" }, d.team, " \xB7 ", posLabel(p)))),
+  React.createElement("div", { className: "relative z-[16] text-center pt-1" }, /*#__PURE__*/
+  React.createElement("div", { className: "text-[13px] text-mute rise" }, d.year, " \uC2DC\uC0C1\uC2DD \xB7 ", e.speaker), /*#__PURE__*/
+  React.createElement("div", { ref: card, className: "keep-dark relative mx-auto mt-2 rounded-3xl overflow-hidden pt-3 pb-2", style: { maxWidth: Math.min(340, sw + 40) } }, /*#__PURE__*/React.createElement("div", { className: "awardwall", "aria-hidden": "true" }), /*#__PURE__*/React.createElement("div", { className: "awardbeam", "aria-hidden": "true" }), /*#__PURE__*/
+  React.createElement("div", { className: "trophy relative" }, /*#__PURE__*/React.createElement(PixelScene, { look: lookOf(g), tid: curTeamId(g), c1: c.c1, c2: c.c2, age: g.age, pose: TRO_KIND(d.k) === 'glove' ? 'glove' : 'trophy', k: d.k, lefty: p.throws === 'L', width: sw }))), /*#__PURE__*/
+  React.createElement("div", { ref: below }, /*#__PURE__*/
+  React.createElement("h1", { className: "font-head text-[30px] leading-tight mt-2 text-gold awardname" }, d.name), /*#__PURE__*/
+  React.createElement("div", { className: "keep-dark mt-2 inline-flex items-center gap-3 rounded-2xl px-4 py-2 border border-line rise", style: { background: `linear-gradient(135deg,${c.c1},#10201a 75%)`, animationDelay: '.9s' } }, /*#__PURE__*/
+  React.createElement("span", { className: "font-num text-[34px] leading-none" }, "#", p.no), /*#__PURE__*/React.createElement("div", { className: "text-left" }, /*#__PURE__*/React.createElement("div", { className: "font-head text-[22px] leading-tight" }, p.name), /*#__PURE__*/React.createElement("div", { className: "text-[13px] opacity-85" }, d.team, " \xB7 ", posLabel(p))))),
   line && /*#__PURE__*/React.createElement("p", { className: "mt-4 text-[15px] text-[#d7e2d9] rise", style: { animationDelay: '1.2s' } }, line), /*#__PURE__*/
   React.createElement("p", { className: "mt-3 text-[15px] text-mute rise", style: { animationDelay: '1.5s' } }, d.k === 'mvp' || d.k === 'mlbmvp' ? '"이 상은 함께 뛴 동료들과 팬 여러분 덕분입니다."' : d.k === 'cy' ? '빅리그 최고의 투수로 공인받았다.' : '그 포지션에서 올 시즌 가장 빛난 선수.')
   )
@@ -4767,7 +4795,7 @@ function Ending({ g, onRestart }) {
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Main, null,
   cur === 'ceremony' && /*#__PURE__*/React.createElement("div", { className: "rise" }, /*#__PURE__*/React.createElement("div", { className: "text-[13px] text-mute" }, E.year, " \xB7 ", E.age, "\uC138"), /*#__PURE__*/React.createElement("h1", { className: "font-head text-[34px] leading-tight" }, E.kind === 'farewell' ? '은퇴 투어와 은퇴식' : E.tour ? '은퇴 투어' : '마지막 인사'), /*#__PURE__*/
   React.createElement("p", { className: "mt-2 text-[16px]" }, E.name, ", ", KIND_TXT[E.kind], "."), /*#__PURE__*/
-  React.createElement("div", { className: "mt-3" }, /*#__PURE__*/React.createElement(AvatarStand, { look: lookOf(g), tid: T ? T.id : null, c1: T ? T.c1 : '#2f6b4f', c2: T ? T.c2 : '#e9c25b', no: E.no, age: E.age, height: 260, item: /*#__PURE__*/React.createElement(FlowerProp, null), itemW: 84, itemH: 1, grip: [.14, .66] })),
+  React.createElement("div", { className: "mt-3" }, /*#__PURE__*/React.createElement(AvatarStand, { look: lookOf(g), tid: T ? T.id : null, c1: T ? T.c1 : '#2f6b4f', c2: T ? T.c2 : '#e9c25b', no: E.no, age: E.age, height: 260, item: /*#__PURE__*/React.createElement(FlowerProp, null), itemW: 84, itemH: 1, itemTop: 124, grip: [.14, .66] })),
   E.tour ? /*#__PURE__*/React.createElement("section", { className: "card p-4 mt-4" }, /*#__PURE__*/React.createElement("p", { className: "text-[15px]" }, E.kind === 'farewell' ? '은퇴를 예고한 마지막 시즌, 구단이 준비한 은퇴 투어가 리그 모든 구장을 돌았다.\n원정 구장마다 상대 구단이 기념 선물과 헌정 영상으로 그를 배웅했다.' : '시즌 마지막 원정마다 상대 구단이 기념 선물과 기립박수로 그를 배웅했다.'), /*#__PURE__*/React.createElement("div", { className: "flex flex-wrap gap-2 mt-3" }, (ML ? MLB : TEAMS).filter((t) => !E.best || t.id !== E.best.id).map((t) => /*#__PURE__*/React.createElement("span", { key: t.id, className: "text-[13px] font-bold px-2.5 py-1 rounded", style: { background: t.c1, color: '#fff' } }, t.name)))) : /*#__PURE__*/
   React.createElement("section", { className: "card p-4 mt-4 text-[15px]" }, "\uC870\uC6A9\uD55C \uAE30\uC790\uD68C\uACAC.", '\n', "\uBA87 \uB300\uC758 \uCE74\uBA54\uB77C, \uADF8\uB9AC\uACE0 \uC624\uB798 \uD568\uAED8\uD55C \uB3D9\uB8CC\uB4E4\uC758 \uBC15\uC218."), /*#__PURE__*/
   React.createElement(CareerTotalsTabs, { E: E, type: g.p.type }), /*#__PURE__*/React.createElement(AssetSummary, { g: g })),
