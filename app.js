@@ -5007,13 +5007,26 @@ function LegendPick({ onBack, onPick }) {const [ty, setTy] = useState(null);cons
   return /*#__PURE__*/React.createElement(Main, null, /*#__PURE__*/
   React.createElement("button", { className: "text-mute mt-12", onClick: ty ? () => setTy(null) : onBack }, ty ? '← 타자/투수 다시 고르기' : '← 플레이 방식 다시 고르기'), /*#__PURE__*/
   React.createElement("h1", { className: "font-head text-[34px] mt-2" }, "\uD83D\uDC51 \uB808\uC804\uB4DC \uD0A4\uC6B0\uAE30"), /*#__PURE__*/React.createElement("p", { className: "text-mute" }, "\uC5B4\uB5A4 \uB808\uC804\uB4DC\uC758 \uCEE4\uB9AC\uC5B4\uB97C \uB2E4\uC2DC \uC368 \uBCFC\uAE4C\uC694?"),
-  !ty ? /*#__PURE__*/React.createElement(Section, { title: "\uD0C0\uC790 / \uD22C\uC218 \uACE0\uB974\uAE30" }, /*#__PURE__*/React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [['H', '🏏 타자 레전드'], ['P', '⚾ 투수 레전드']].map(([k, lb]) => /*#__PURE__*/React.createElement("button", { key: k, onClick: () => setTy(k), className: "choice !py-5 text-center font-bold text-[19px]" }, lb)))) : /*#__PURE__*/
+  !ty ? /*#__PURE__*/React.createElement(Section, { title: "\uD0C0\uC790 / \uD22C\uC218 \uACE0\uB974\uAE30" }, /*#__PURE__*/React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [['H', /*#__PURE__*/React.createElement("span", { className: "inline-flex items-center justify-center gap-1.5" }, /*#__PURE__*/React.createElement(BatIcon, null), /*#__PURE__*/React.createElement("span", null, "타자 레전드"))], ['P', '⚾ 투수 레전드']].map(([k, lb]) => /*#__PURE__*/React.createElement("button", { key: k, onClick: () => setTy(k), className: "choice !py-5 text-center font-bold text-[19px]" }, lb)))) : /*#__PURE__*/
   React.createElement(Section, { title: ty === 'H' ? '타자 레전드' : '투수 레전드' }, /*#__PURE__*/React.createElement("div", { className: "space-y-2" }, list.map((x) => /*#__PURE__*/React.createElement("button", { key: x.id, onClick: () => onPick(x.id), className: "choice !py-4 flex items-center justify-between" }, /*#__PURE__*/React.createElement("span", { className: "font-bold text-[19px]" }, x.name), /*#__PURE__*/React.createElement("span", { className: "text-mute", "aria-hidden": "true" }, "\u203A")))))
   );}
 function LegendSetup({ onBack, onDone }) {
   const [id, setId] = useState(null);
   if (!id) return /*#__PURE__*/React.createElement(LegendPick, { onBack: onBack, onPick: setId });
   return /*#__PURE__*/React.createElement(LegendSetup2, { key: id, id: id, onBack: () => setId(null), onDone: onDone });}
+// 20261202n: 타자 레전드 아이콘 — 크리켓 배트 이모지(🏏) 대신 직접 그린 야구방망이 (원목 + 검정 그립, 손잡이 위)
+function BatIcon() {
+  const h = React.createElement;
+  return h("svg", { viewBox: "0 0 64 64", width: "1.25em", height: "1.25em", "aria-hidden": "true", style: { display: "inline-block", flex: "none" } },
+  h("defs", null, h("linearGradient", { id: "batWoodGrad", x1: "0", y1: "0", x2: "0", y2: "1" },
+  h("stop", { offset: "0", stopColor: "#f6d6a0" }), h("stop", { offset: ".55", stopColor: "#d9a05a" }), h("stop", { offset: "1", stopColor: "#a8692c" }))),
+  h("g", { transform: "rotate(135 32 32) translate(32 32) scale(1.42 -1.42) translate(-32 -32)" },
+  h("path", { d: "M8.5,30.5 L23,30.3 C33,29.8 40,26.4 51.5,26.2 A5.8,5.8 0 0 1 51.5,37.8 C40,37.6 33,34.2 23,33.7 L8.5,33.5 Z", fill: "url(#batWoodGrad)", stroke: "#4a2a10", strokeWidth: "1.4", strokeLinejoin: "round" }),
+  h("rect", { x: "8.5", y: "30.3", width: "12", height: "3.4", fill: "#222" }),
+  h("path", { d: "M11 30.3v3.4M14 30.3v3.4M17 30.3v3.4", stroke: "#555", strokeWidth: ".8" }),
+  h("ellipse", { cx: "7", cy: "32", rx: "2.6", ry: "4.2", fill: "#3a2410", stroke: "#4a2a10", strokeWidth: "1" }),
+  h("path", { d: "M30 31.2 C38 30 44 28.4 52 28.4", stroke: "#fff", strokeOpacity: ".55", strokeWidth: "1.3", fill: "none", strokeLinecap: "round" })));
+}
 function LegendSetup2({ id, onBack, onDone }) {
   const L = LEGEND_BY[id],x = L;
   const [name, setName] = useState(L.name),[team, setTeam] = useState(null),[round, setRound] = useState(1),[slot, setSlot] = useState(1),[rec, setRec] = useState(false);
